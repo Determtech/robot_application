@@ -1,6 +1,6 @@
 # robot_application
 
-The application takes a command such as "Pick up all cups at table B" and runs the XLeRobot pipeline: parse the
+The application takes a command such as "Pick up all cups at the coffee table" and runs the XLeRobot pipeline: parse the
 command with Qwen3 through Ollama, navigate to the table, align the base, run the VLA policy to clear the cups, and
 return to where the task started.
 
@@ -17,7 +17,7 @@ configuration moves nothing.
 | Part | Where | How the application uses it |
 | --- | --- | --- |
 | Application | this repository | Typed commands, Ollama/Qwen3 parsing, validation, orchestrator, adapters, configuration, task logs |
-| Navigation | `~/determ/room-map-v1.0.0`, branch `feature/vln-navigation-api` | HTTP client for the VLN navigation API (`/api/v1`). A mock adapter is also provided |
+| Navigation | `~/determ/room-map-v1.0.0`, branch `feature/robot-app-integration` (v1.1.0 plus the integration changes) | HTTP client for the VLN navigation API (`/api/v1`). A mock adapter is also provided |
 | Adjustment | `~/determ/XLeRobot/software/examples/table_alignment` | Runs `align_to_table.py` as a subprocess |
 | VLA | lerobot 0.7.0 in `~/determ/XLeRobot/.venv`, model in `models/pi05_base/` | Runs `lerobot-rollout` as a subprocess, robot type `xlerobot_nohead` (`plugins/`) |
 | Ollama | external service, `qwen3:8b` | Command parsing only |
@@ -30,8 +30,10 @@ The application never starts, stops or restarts Ollama or the navigation service
 | --- | --- |
 | Command parsing, validation, orchestrator, logging, interlocks | Working, tested |
 | Navigation, mock adapter | Working, tested. Used by the default configuration |
-| Navigation, HTTP adapter for the VLN API | Tested against a fake service and against the real `web/nav_api.py` code. Against the deployed service only `GET /health` and `GET /regions` have been sent. Physical mode is not verified |
-| Adjustment adapter | Wraps the real script. Dry-run through the application measured the table on the robot (2026-11-19). The script itself reached `BASE_READY` on the robot when run by hand; a real-motion run through the application is still to do |
+| Navigation, HTTP adapter for the VLN API, simulation mode | Full simulated pipelines against the deployed service (2026-11-23, 2026-11-24) |
+| Navigation, physical mode | Run on the robot, supervised, both legs of the full pipeline (2026-11-24) |
+| Wheel-port handover and back-off | Run on the robot: room-map frees the port at the table, the base reverses 0.15 m before the return |
+| Adjustment adapter | Run on the robot through the application: `BASE_READY` at the coffee table after physical navigation (8 steps, final error 0.85 cm / 0.23 cm / 1.2 deg). Not yet tried at the computer table |
 | VLA adapter | The real command starts and loads pi0.5, then stops at a gated tokenizer download. Never connected to a robot |
 | pi0.5 model | `lerobot/pi05_base`, the generic base model. It is not trained for this robot and will not pick up cups |
 | Cups-cleared and travel-readiness checks | Operator confirmation. No repository can measure either |
@@ -54,6 +56,9 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 `run` exits 0 on success and 1 on failure. `-v` prints every event, and each task is logged to
 `logs/tasks/<task_id>.jsonl`.
 
+Full installation (room-map, the XLeRobot environment, alignment calibration, tracking) and the step-by-step run
+ladder are in [docs/SETUP_AND_RUN.md](docs/SETUP_AND_RUN.md).
+
 ## Configurations
 
 | File | Navigation | Adjustment and VLA | Moves the real robot |
@@ -70,7 +75,7 @@ Real motion needs `safety.allow_real_motion: true` in the file and `--confirm-re
 
 ## Pipeline
 
-For "Pick up all cups at table B":
+For "Pick up all cups at the coffee table":
 
 1. Parse and validate the command.
 2. Check that navigation is ready, in the expected execution mode, and knows the destination.
@@ -145,9 +150,10 @@ The application runs on top of room-map. Start room-map the way its developer de
 The application never starts or stops room-map, the bridge, Ollama, or ARM.
 
 The reference is the VLN v1.1.0 User Guide and DGX Deployment (20 November 2026). v1.1.0 is the tag on commit
-`fda643e`, the commit already deployed in `~/determ/room-map-v1.0.0`. The folder keeps its v1.0.0 name because the
-launchers refer to it. The guide also records an unresolved turning and circling problem on the real base, so
-physical navigation is not yet validated.
+`fda643e`; `~/determ/room-map-v1.0.0` now runs branch `feature/robot-app-integration` on top of it. The folder
+keeps its v1.0.0 name because the launchers refer to it. The guide records a turning and circling problem on the
+real base; on 2026-11-24 it turned out to be the external tracker's up axis set inconsistently with the robot's,
+and physical navigation then ran both legs of the full pipeline.
 
 `start_roommap.sh` is a restart: it first stops any running room-map. Do not run it while a task is running.
 
@@ -218,8 +224,8 @@ The base moves in short pulses. Keep a hand on the power cutoff.
 
 ### 2c. Physical navigation (supervised)
 
-Only with room-map on `feature/robot-app-integration` (commits `409ad06`, `ec9b851`; not pushed), because v1.1.0
-reports a dashboard STOP as an arrival. `config/physical_nav.yaml` drives the real base; adjustment and VLA are
+Only with room-map on `feature/robot-app-integration` (pushed; latest `561737f`), because v1.1.0 reports a
+dashboard STOP as an arrival. `config/physical_nav.yaml` drives the real base; adjustment and VLA are
 mock and the clearing and travel checks are asked of the operator.
 
 Before the first run, follow room-map's procedure:
@@ -229,8 +235,8 @@ Before the first run, follow room-map's procedure:
 2. Camera feed and external tracker running (both on the workstation; LIVE source
    `http://192.168.150.159:9000`). TRACKING enabled (External); the robot's position and heading match the real
    robot. Low speeds in ROBOT > TUNING (about 0.04 m/s, 14°/s).
-3. One short goal from the dashboard's NAVIGATE first. The v1.1.0 guide records an unresolved turning and
-   circling problem on the real base.
+3. One short goal from the dashboard's NAVIGATE first. If the robot keeps rotating and never arrives, check that
+   the tracker's up axis matches the robot's.
 4. Area clear, a hand on the power cutoff, ARM on.
 
 ```bash
@@ -273,8 +279,8 @@ together with the bridge or an alignment.
 
 ## Before a real run
 
-- Navigation in `physical` mode has not been hardware-tested. Fault behaviour, stopping thresholds, tracking-age
-  limits, the bridge watchdog and saved-start invalidation are open on the navigation side.
+- Physical navigation has run supervised at low speed only. Fault behaviour, stopping thresholds, tracking-age
+  limits, the bridge watchdog and saved-start invalidation are still open on the navigation side.
 - The VLA needs a Hugging Face login for the gated tokenizer, a motor calibration, cameras, and a checkpoint
   fine-tuned on this robot.
 - Where the cups end up is decided by the policy checkpoint alone. The application adds no placement step.
@@ -286,6 +292,9 @@ The lists, with the questions for the navigation developer, are in
 
 | Document | Content |
 | --- | --- |
+| [docs/SETUP_AND_RUN.md](docs/SETUP_AND_RUN.md) | Installing every part, starting the services, the run ladder from mock to the robot, stopping, troubleshooting |
+| [docs/CUP_CLEARING_PIPELINE.md](docs/CUP_CLEARING_PIPELINE.md) | The cup-clearing pipeline end to end: each stage's interface, pass criteria, wheel-port ownership, run record, what is left |
+| [docs/project_overview.html](docs/project_overview.html) | One-page visual overview of the project |
 | [docs/USAGE.md](docs/USAGE.md) | Startup, configuration, failure handling, the supervised run, logs, tests |
 | [docs/NAVIGATION_CONTRACT.md](docs/NAVIGATION_CONTRACT.md) | The mapping onto the VLN API and every rule the application enforces |
 | [docs/INTEGRATION_STATUS.md](docs/INTEGRATION_STATUS.md) | What is real, simulated or unverified, blockers, questions, changes per repository, test results |

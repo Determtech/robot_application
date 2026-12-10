@@ -17,8 +17,7 @@ tables:
     aliases: ["table b"]
     # Tag and table options. They must match the options used for `table_perception.py teach` at this table
     # (outputs/table_alignment/table_target.json: cube mount, edge offset 0.3). Confirmed working 2026-11-19.
-    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3",
-                      "--table-radius", "0.3", "--keepout-radius", "0.5"]
+    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]
 
 objects:
   cup:

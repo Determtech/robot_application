@@ -546,3 +546,16 @@ def test_back_off_script_reverses_along_minus_x_and_always_stops(tmp_path, stop,
     assert calls[2][:4] == ["move", -0.05, 0.0, 0.0] and calls[2][4] == pytest.approx(3.0)
     assert calls[-2:] == [["stop"], ["disconnect", True]]
     assert ("BACKED_OFF" in done.stdout) is (code == 0)
+
+
+def test_managed_process_runs_the_child_in_its_own_session(tmp_path):
+    """A terminal Ctrl-C must reach only the app, which then sends the single SIGTERM: a second signal while the
+    controller is stopping killed it after its stop was confirmed (exit -15 / -6), setting a needless motion block."""
+    import os
+    import sys
+
+    from robot_app.adapters.process import ManagedProcess
+
+    result = ManagedProcess([sys.executable, "-c", "import os; print(os.getsid(0))"], str(tmp_path), 10, 5).run()
+    assert result.exit_code == 0
+    assert int(result.output.strip()) != os.getsid(0)

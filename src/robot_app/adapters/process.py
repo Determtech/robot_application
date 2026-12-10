@@ -4,6 +4,10 @@ The child owns the motors while it runs. This module never sends SIGKILL: killin
 could leave the wheels or arms at their last commanded value. On timeout or cancel it sends SIGTERM, which
 both controllers handle by stopping the robot, and waits. If the child still does not exit, that is
 reported as "stop unknown" and left for the operator.
+
+The child runs in its own session, so a Ctrl-C in the terminal reaches only this process, which then sends
+the one SIGTERM. Otherwise the child would get the terminal's SIGINT and then this SIGTERM while it was still
+stopping, and die by the second signal after confirming its stop.
 """
 
 from __future__ import annotations
@@ -56,6 +60,17 @@ class ManagedProcess:
         proc.send_signal(signal.SIGTERM)
         return True
 
+    def _wait_for_exit(self, grace_s: float) -> Optional[int]:
+        """Wait up to grace_s for the stopping child. Another Ctrl-C does not abandon it."""
+        end = time.monotonic() + grace_s
+        while True:
+            try:
+                return self._proc.wait(timeout=max(0.0, end - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                return None  # still running; deliberately not killed
+            except KeyboardInterrupt:
+                continue
+
     def run(self) -> ProcessResult:
         start = time.monotonic()
         if self.output_path is not None:
@@ -71,7 +86,7 @@ class ManagedProcess:
             try:
                 self._proc = subprocess.Popen(
                     self.command, cwd=self.cwd, stdin=subprocess.DEVNULL,
-                    stdout=sink, stderr=subprocess.STDOUT, text=True,
+                    stdout=sink, stderr=subprocess.STDOUT, text=True, start_new_session=True,
                 )
             except OSError as e:
                 return ProcessResult(self.command, None, False, False, 0.0, "", self.output_path, start_error=str(e))
@@ -89,10 +104,7 @@ class ManagedProcess:
                     timed_out = not self._cancelled.is_set()
                     if self._proc.poll() is None:
                         self._proc.send_signal(signal.SIGTERM)
-                    try:
-                        exit_code = self._proc.wait(timeout=self.stop_grace_s)
-                    except subprocess.TimeoutExpired:
-                        exit_code = None  # still running; deliberately not killed
+                    exit_code = self._wait_for_exit(self.stop_grace_s)
                     break
             sink.flush()
             sink.seek(0)

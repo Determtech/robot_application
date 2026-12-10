@@ -103,7 +103,7 @@ On this robot the camera is fixed, so add `--no-head` wherever the README allows
    `teach --tag-mount cube --tag-edge-offset 0.3 --no-head`.
 
 Redo steps 3 and 5 if the camera is moved. The options used here must match the table's `adjustment_args` in
-the config (`--tag-mount cube --tag-edge-offset 0.3 --table-radius 0.3 --keepout-radius 0.5`).
+the config (`--tag-mount cube --tag-edge-offset 0.3 --no-orbit`).
 
 ### 3.6 Device paths
 
@@ -214,7 +214,8 @@ You need:
 
 Everything from 5.5, plus:
 - the tag cube on the table, its centre 0.3 m in from the front edge, a face toward the approach side;
-- about 0.5 m clear around the table, because the alignment may rotate up to 360° to find the cube;
+- clear floor in front of the table: the alignment may turn in place up to 360° to find the cube (it does not
+  circle the table, `--no-orbit`);
 - room behind the robot for the 0.15 m back-off.
 
 ```bash

@@ -9,7 +9,8 @@
 # Before running, as for physical_nav.yaml, plus:
 #   - room-map on feature/robot-app-integration (needs /base/release and /base/acquire)
 #   - the tag cube on the table, centre 0.3 m in from the front edge, a face toward the approach side
-#   - nothing within about 0.5 m of the table where the base could orbit
+#   - clear floor in front of the table (the base turns in place to search and corrects straight in;
+#     --no-orbit: it never circles the table). Confirmed BASE_READY by hand with these options 2026-12-10
 #
 #   .venv/bin/robot-app --config config/physical_adjust.yaml doctor
 #   .venv/bin/robot-app --config config/physical_adjust.yaml --confirm-real-motion -v run "Pick up all cups at the coffee table"
@@ -26,12 +27,10 @@ tables:
   # Named as in the room-map dashboard; each id is its region id (GET /regions).
   coffee_table:
     navigation_region: coffee_table
-    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3",
-                      "--table-radius", "0.3", "--keepout-radius", "0.5"]
+    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]
   computer_table:
     navigation_region: computer_table
-    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3",
-                      "--table-radius", "0.3", "--keepout-radius", "0.5"]
+    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]
 
 objects:
   cup:

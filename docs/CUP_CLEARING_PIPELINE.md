@@ -104,7 +104,8 @@ that is missing or unknown never counts as success.
 
 - **Interface:** `align_to_table.py --yes` run in its own folder, with the global args (camera, wheel port,
   `--no-head`, axes distance/heading/lateral, search direction, retries) plus the table's `adjustment_args`
-  (tag cube 0.3 m from the edge, table radius 0.3 m, keep-out 0.5 m).
+  (tag cube 0.3 m from the edge, `--no-orbit`: the base corrects distance, heading and lateral in place and never
+  circles the table).
 - **Pass:** exit 0 **and** the trial log's `summary` event says `BASE_READY`.
 
   | Exit | Meaning | App reaction |
@@ -212,8 +213,7 @@ confirmed.
 tables:
   coffee_table:
     navigation_region: coffee_table          # table id == room-map region id
-    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3",
-                      "--table-radius", "0.3", "--keepout-radius", "0.5"]
+    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]
 objects:
   cup: {aliases: [cup, cups, mug, mugs], vla_task: "pick up all the cups on the table"}
 navigation:
@@ -293,7 +293,7 @@ Problems found and fixed on the way:
 | Cameras for the policy | `robot_args` camera definitions with names matching the checkpoint | config |
 | Where the cups go | Defined by the policy's training data; the app adds no placement step. At rollout end lerobot returns the arms to their start pose and turns torque off | policy |
 | Cups-cleared signal | Today the operator; a perception check could replace it | future |
-| Computer table | Alignment not yet run there; if it is rectangular, `--table-radius` may need changing | `tables.computer_table.adjustment_args` |
+| Computer table | Alignment not yet run there; it needs its own taught target (`--target`) | `tables.computer_table.adjustment_args` |
 
 Then switch `vla.adapter` to `lerobot_rollout` and run the first supervised manipulation test with the base
 locked (`lock_base`, default).

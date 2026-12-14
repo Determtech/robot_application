@@ -267,7 +267,7 @@ The first full run took 4 min 20 s.
 | `tables.<id>.adjustment_args` | all configs | Per-table tag and table-shape options. They must match `teach` |
 | `navigation.execution_timeout_s` | VLN configs | Deadline per navigation leg (600 s at low speed) |
 | `recovery.return_after_manipulation_failure` | all configs | Return home after a failure at the table, once the operator confirms |
-| `vla.adapter` | all configs | `mock` today. `lerobot_rollout` once a cup-picking checkpoint exists |
+| `vla.adapter` | all configs | `mock`, except `config/physical_vla.yaml`: `lerobot_rollout` on the left arm. Build its checkpoint with `scripts/build_vla_checkpoint.py`, check it without motion with `scripts/vla_dry_check.py` |
 
 ## 8. Logs and tests
 

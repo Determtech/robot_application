@@ -16,7 +16,7 @@ Related documents: [README](../README.md) · [USAGE](USAGE.md) · [NAVIGATION_CO
 | Wheel-port handover (`RELEASE_BASE` / `ACQUIRE_BASE`) | Real, run on the robot | same task |
 | Table alignment (`align_to_table.py`) | Real, run on the robot at the coffee table | `BASE_READY`, 8 steps |
 | Back-off, 0.15 m straight back | Real, run on the robot | 0.150 m in 3.00 s, stop confirmed |
-| VLA cup picking (`lerobot-rollout`, pi0.5) | **Mock** in every robot run | No cup-picking checkpoint exists |
+| VLA cup picking (`lerobot-rollout`, pi0.5) | **Mock** in every robot run. The fine-tuned `coffee_run_29999` passes the read-only check on live cameras and arm angles (2026-12-14) | Not yet run on the arm; `config/physical_vla.yaml` is ready for a supervised run |
 | Cups-cleared check | Operator confirmation | No sensor can measure it |
 | Arms-stowed / travel-ready check | Operator confirmation | No sensor can measure it |
 
@@ -287,7 +287,7 @@ Problems found and fixed on the way:
 
 | Gap | Needed | Where |
 | --- | --- | --- |
-| Cup-picking policy | A checkpoint fine-tuned on XLeRobot cup-picking data with the same 15-value state/action (12 arm joints + 3 base velocities, no head) and the same cameras; set `vla.lerobot_rollout.policy_path` | data collection + training |
+| Cup-picking policy | Confirm prompt, action horizon (50 assumed), fps and head camera resolution of `coffee_run_29999` with the trainer, then a supervised arm run | trainer + supervised run |
 | Gated tokenizer | Hugging Face access to `google/paligemma-3b-pt-224` and `hf auth login` in the XLeRobot environment | XLeRobot `.venv` |
 | Arm calibration | `lerobot-calibrate --robot.type=xlerobot_nohead …` (interactive, arms only) | robot |
 | Cameras for the policy | `robot_args` camera definitions with names matching the checkpoint | config |

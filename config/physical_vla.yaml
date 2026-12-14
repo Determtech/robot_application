@@ -1,0 +1,108 @@
+# FULL PHYSICAL PIPELINE WITH THE REAL VLA. Supervised only. The base AND the left arm move.
+#
+# As physical_adjust.yaml, but VLA_PICK runs the fine-tuned pi0.5 checkpoint coffee_run_29999 on the left SO-101
+# arm. NOT YET RUN ON THE ROBOT. Before the first run:
+#   - confirm with the trainer: prompt (objects.cup.vla_task), action horizon (chunk size in the checkpoint), fps
+#     and the head camera resolution used for the training data
+#   - the read-only check passes: scripts/vla_dry_check.py
+#   - everything listed in physical_adjust.yaml
+#
+#   .venv/bin/robot-app --config config/physical_vla.yaml doctor
+#   .venv/bin/robot-app --config config/physical_vla.yaml --confirm-real-motion -v run "Pick up all cups at the coffee table"
+#
+# Stop: Ctrl-C (the rollout moves the arm back to where it started over 3 s, then releases it: torque off, the arm
+# can drop). Power cutoff if needed.
+
+ollama:
+  base_url: http://localhost:11434
+  model: qwen3:8b
+  timeout_s: 60
+
+tables:
+  # Named as in the room-map dashboard; each id is its region id (GET /regions).
+  coffee_table:
+    navigation_region: coffee_table
+    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]
+  computer_table:
+    navigation_region: computer_table
+    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]
+
+objects:
+  cup:
+    aliases: ["cup", "cups", "mug", "mugs"]
+    vla_task: "pick up all the cups on the table"
+
+navigation:
+  adapter: http
+  # The run is refused (CHECK_NAVIGATION) unless GET /health reports this mode, and any operation the service
+  # runs in another mode is cancelled.
+  # The run is refused unless the service reports physical (ARM on), tracking_live and base_port_held.
+  expected_execution_mode: physical
+  # The bridge frees the wheel port for the alignment and takes it back for the return leg.
+  base_handover: true
+  # true: back at the start, turn to the heading the robot had when the task began. false: stop at the
+  # start spot facing however it arrived (no final turn).
+  return_match_heading: true
+  ack_timeout_s: 5
+  execution_timeout_s: 600     # deadline for one leg; generous for the low real-robot speeds
+  cancel_timeout_s: 10
+  max_response_age_s: 5        # needs the service clock and this machine's clock within this margin
+  http:
+    base_url: http://localhost:8000/api/v1   # already includes /api/v1
+    poll_interval_s: 0.5
+    request_timeout_s: 5
+    submit_retries: 2          # same operation_id and identical body on every retry
+    connection_loss_timeout_s: 10
+    request_mode: expected     # expected | auto. 'expected' sends "physical": the service refuses the goal
+                               # without moving if the robot is disarmed (simulation).
+
+adjustment:
+  adapter: align_to_table
+  align_to_table:
+    workdir: /home/hche984/determ/XLeRobot/software/examples/table_alignment
+    python: /home/hche984/determ/XLeRobot/.venv/bin/python
+    args: ["--camera", "/dev/video0", "--size", "1280x720", "--fourcc", "MJPG",
+           "--port", "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14114980-if00",
+           "--no-head", "--axes", "distance,heading,lateral", "--search-direction", "cw", "--retries", "3"]
+    dry_run: false         # true = measure only, the base does not move during alignment
+    timeout_s: 240         # four attempts of up to about a minute each
+
+back_off:
+  adapter: wheels          # off | mock | wheels
+  distance_m: 0.15         # straight back (-x), so the tray clears the table before navigation turns
+  wheels:
+    port: /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14114980-if00
+    speed_mps: 0.05        # 3 s for 0.15 m, open loop
+
+vla:
+  adapter: lerobot_rollout
+  lerobot_rollout:
+    # Built by scripts/build_vla_checkpoint.py from models/coffee_run_29999
+    policy_path: /home/hche984/determ/robot_application/models/coffee_run_29999_lerobot
+    robot_args:
+      - --robot.type=so101_follower
+      - --robot.id=xlerobot_left
+      - --robot.calibration_dir=/home/hche984/determ/robot_application/config/calibration
+      - --robot.port=/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14028826-if00
+      # Largest distance (degrees; percent for the gripper) a command may be from the present position.
+      - --robot.max_relative_target=15
+      # Camera names are the policy's image names: base_0_rgb = head Femto Bolt, left_wrist_0_rgb = wrist camera.
+      - >-
+        --robot.cameras={
+        base_0_rgb: {type: opencv, index_or_path: /dev/v4l/by-id/usb-Orbbec_Orbbec_Femto_Bolt_3D_Camera_CL876410046-video-index0, width: 1280, height: 720, fps: 30, fourcc: MJPG},
+        left_wrist_0_rgb: {type: opencv, index_or_path: /dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._USB2.0_CAM1_USB2.0_CAM1-video-index0, width: 640, height: 480, fps: 30, fourcc: MJPG}}
+    extra_args: ["--strategy.type=base", "--inference.type=sync", "--fps=30", "--play_sounds=false"]
+    duration_s: 60
+
+verification:
+  cups_cleared: operator
+  travel_ready: operator
+
+recovery:
+  return_after_manipulation_failure: false
+
+safety:
+  allow_real_motion: true      # and --confirm-real-motion on the command line
+
+log_dir: logs
+runtime_dir: runtime

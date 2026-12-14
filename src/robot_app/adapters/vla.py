@@ -120,13 +120,15 @@ class LerobotRolloutAdapter(VlaAdapter):
             if not (policy / name).is_file():
                 problems.append(f"policy checkpoint incomplete: {policy / name} missing")
         problems.extend(self._tokenizer_problems(policy))
+        problems.extend(self._calibration_problems())
         python = executable.parent / "python"
         if python.is_file():
             modules = [
                 ("datasets", "pip install 'lerobot[dataset]'; lerobot-rollout does not start without it"),
                 ("transformers", "pip install 'lerobot[pi]'"),
-                ("lerobot_robot_xlerobot", "pip install -e software/plugins/lerobot_robot_xlerobot"),
             ]
+            if any(arg.startswith("--robot.type=xlerobot") for arg in self.config.robot_args):
+                modules.append(("lerobot_robot_xlerobot", "pip install -e software/plugins/lerobot_robot_xlerobot"))
             if "--robot.type=xlerobot_nohead" in self.config.robot_args:
                 modules.append((
                     "lerobot_robot_xlerobot_nohead",
@@ -140,6 +142,15 @@ class LerobotRolloutAdapter(VlaAdapter):
                 if not found:
                     problems.append(f"'{module}' is not installed in {executable.parent.parent} (in that environment: {fix})")
         return problems
+
+    def _calibration_problems(self) -> list[str]:
+        """Without its calibration file the robot would ask on the keyboard, or move in the wrong units."""
+        options = dict(arg.split("=", 1) for arg in self.config.robot_args if "=" in arg)
+        folder, robot_id = options.get("--robot.calibration_dir"), options.get("--robot.id")
+        if not folder or not robot_id:
+            return []
+        path = Path(self.config.workdir) / folder / f"{robot_id}.json"
+        return [] if path.is_file() else [f"arm calibration file not found: {path}"]
 
     @staticmethod
     def _tokenizer_problems(policy: Path) -> list[str]:
@@ -155,6 +166,8 @@ class LerobotRolloutAdapter(VlaAdapter):
         problems = []
         for step in steps:
             name = (step.get("config") or {}).get("tokenizer_name")
+            if name and (policy / name).is_dir():
+                continue  # shipped with the checkpoint (an absolute path also lands here)
             if name and not (cache.expanduser() / f"models--{name.replace('/', '--')}" / "snapshots").is_dir():
                 problems.append(
                     f"tokenizer '{name}' is not in the Hugging Face cache; the rollout stops before connecting to "

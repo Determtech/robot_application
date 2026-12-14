@@ -375,3 +375,18 @@ def test_motion_block_survives_a_restart(tmp_path):
     assert MotionBlock(tmp_path).get()["task_id"] == "task_x"
     assert MotionBlock(tmp_path).clear()
     assert MotionBlock(tmp_path).get() is None
+
+
+def test_a_vla_that_cannot_run_stops_the_task_before_the_base_moves():
+    rig = Rig()
+    rig.vla.is_mock = False
+    rig.vla.preflight = lambda: ["no openpi policy server"]
+    report = rig.run()
+    assert not report.success and report.failed_stage == "CHECK_VLA" and "no openpi policy server" in report.reason
+    assert not any(call.startswith("nav_goal") for call in rig.calls) and "vla_run" not in rig.calls
+    assert not report.motion_blocked
+
+    rig = Rig()
+    rig.vla.is_mock = False
+    report = rig.run()
+    assert "CHECK_VLA" in rig.stage_names(report) and "vla_run" in rig.calls

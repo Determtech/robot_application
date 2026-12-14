@@ -235,6 +235,31 @@ What happens:
 
 The first full run took 4 min 20 s.
 
+### 5.7 Full pipeline with cup picking (`config/physical_vla.yaml`) — moves the base and the left arm
+
+Everything from 5.6. The cups must be within reach of the left arm, and the arm's path clear.
+
+Terminal 1, the policy server. Leave it running and wait for `READY`:
+
+```bash
+JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+.venv-openpi/bin/python scripts/serve_openpi.py --port=8001 \
+    --default-prompt="Grab all the cups on the table then put them into the box" \
+    policy:checkpoint --policy.config=pi05_so101_tableclean --policy.dir=models/coffee_run_29999/29999
+```
+
+Terminal 2:
+
+```bash
+.venv/bin/robot-app --config config/physical_vla.yaml doctor
+.venv/bin/robot-app --config config/physical_vla.yaml --confirm-real-motion -v \
+    run "Pick up all cups at the coffee table"
+```
+
+The task stops at `CHECK_VLA`, before the base moves, when the policy server or the vision model is missing. At the
+table the arm works until the head camera shows no cup on it, for at most 5 minutes, goes back to its start pose and
+is released. If cups remain, the robot stays at the table.
+
 ### Commands the parser accepts
 
 - Only "pick up all <object> at <table>" is accepted. "Pick up the cup" means quantity one and is refused.

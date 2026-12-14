@@ -1,4 +1,5 @@
-# PHYSICAL NAVIGATION + REAL TABLE ALIGNMENT. Supervised only.
+# PHYSICAL NAVIGATION + REAL TABLE ALIGNMENT, MOCK CUP PICKING. Supervised only.
+# The arm does not move with this file. To pick up the cups as well, use physical_vla.yaml.
 #
 # Navigation drives the REAL base (room-map armed, tracking live). At the table the app asks room-map to free
 # the wheel port (RELEASE_BASE), then runs the real align_to_table.py, which moves the base in short pulses and

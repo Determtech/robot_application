@@ -29,11 +29,11 @@ from pathlib import Path
 
 import numpy as np
 from cup_watch import CupDetector, LookFailed, TableWatcher
+from head_camera import head_camera
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENPI = Path(os.environ.get("OPENPI_DIR", "~/determ/openpi")).expanduser()
 ARM_PORT = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14028826-if00"
-HEAD = "/dev/v4l/by-id/usb-Orbbec_Orbbec_Femto_Bolt_3D_Camera_CL876410046-video-index0"
 WRIST = "/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._USB2.0_CAM1_USB2.0_CAM1-video-index0"
 TASK = "Grab all the cups on the table then put them into the box"  # the training prompt
 JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
@@ -122,7 +122,7 @@ class Arm:
             raise Fault(f"arm calibration file not found: {args.calibration}")
         self.robot = SO101Follower(SO101FollowerConfig(
             port=args.arm_port, id=args.calibration.stem, calibration_dir=args.calibration.parent,
-            cameras={"cam_head": camera(args.head, args.head_size),
+            cameras={"cam_head": camera(args.head or head_camera(), args.head_size),
                      "cam_right_wrist": camera(args.wrist, args.wrist_size)},
         ))
         self.bus = self.robot.bus
@@ -350,9 +350,29 @@ def run(arm, connect_server, args, stop, record=lambda **_: None, look=None, sta
         print("TABLE CLEAR" if outcome == "clear" else "TABLE NOT CLEAR", flush=True)
     elif outcome == "elapsed":
         print("Duration limit reached", flush=True)
-    print("Rollout finished" + (", arm released" if powered else " (dry run, nothing was written to the motors)"),
-          flush=True)
+    if powered:
+        ending = ", arm released"
+    elif args.move:
+        ending = " (the arm did not need to move and was never switched on)"
+    else:
+        ending = " (dry run, nothing was written to the motors)"
+    print("Rollout finished" + ending, flush=True)
     return 0
+
+
+def check(arm) -> int:
+    """Everything the run opens, opened and read once. Writes nothing to the motors."""
+    try:
+        arm.connect()
+        state, images = arm.state(), arm.images()
+        print(f"CHECK OK: arm at {np.round(state, 1)}, " + ", ".join(
+            f"{name} {image.shape[1]}x{image.shape[0]}" for name, image in images.items()), flush=True)
+        return 0
+    except Exception as e:
+        print(f"CHECK FAILED: {e}", flush=True)
+        return 1
+    finally:
+        arm.release()
 
 
 def size(text: str) -> tuple[int, int]:
@@ -370,6 +390,8 @@ def positive(text: str) -> float:
 def parse(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--move", action="store_true", help="REALLY move the arm; without it this is a dry run")
+    parser.add_argument("--check", action="store_true",
+                        help="only open both cameras and read the arm, then exit: 0 all fine, 1 not")
     parser.add_argument("--task", default=TASK, help="prompt (default: the training prompt)")
     parser.add_argument("--duration", type=positive,
                         help="run for this many seconds and stop, without looking at the table")
@@ -386,7 +408,7 @@ def parse(argv=None) -> argparse.Namespace:
     parser.add_argument("--server-timeout", type=positive, default=5.0, help="seconds")
     parser.add_argument("--arm-port", default=ARM_PORT)
     parser.add_argument("--calibration", type=Path, default=ROOT / "config/calibration/xlerobot_left.json")
-    parser.add_argument("--head", default=HEAD)
+    parser.add_argument("--head", help="default: the Femto Bolt colour stream, found by serial number")
     parser.add_argument("--head-size", type=size, default=(1280, 720))
     parser.add_argument("--wrist", default=WRIST)
     parser.add_argument("--wrist-size", type=size, default=(640, 480))
@@ -405,6 +427,12 @@ def main() -> int:
     args, stop = parse(), Stop()
     stop.install()
     np.set_printoptions(suppress=True, linewidth=140)
+    if args.check:
+        try:
+            return check(Arm(args))
+        except Exception as e:
+            print(f"CHECK FAILED: {e}", flush=True)
+            return 1
     print("MOVING THE LEFT ARM" if args.move else "DRY RUN: the arm will not move", flush=True)
     log = None
     if args.log:

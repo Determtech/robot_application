@@ -95,3 +95,35 @@ def test_openpi_client_reports_whether_the_table_is_clear(tmp_path):
 def test_openpi_preflight_needs_the_policy_server(tmp_path):
     config = OpenpiClientConfig(python=sys.executable, script=__file__, calibration=__file__, port=1)
     assert any("no openpi policy server" in p for p in OpenpiClientAdapter(config, tmp_path).preflight())
+
+
+def test_openpi_preflight_reports_a_camera_or_arm_that_does_not_open(tmp_path):
+    def problems(body):
+        script = tmp_path / "client.py"
+        script.write_text(body)
+        config = OpenpiClientConfig(python=sys.executable, script=str(script))
+        return OpenpiClientAdapter(config, tmp_path)._hardware_problems()
+
+    assert problems("import sys; assert '--check' in sys.argv and '--move' not in sys.argv") == []
+    found = problems("print('CHECK FAILED: no camera'); raise SystemExit(1)")
+    assert found == ["left arm or cameras: CHECK FAILED: no camera"]
+
+
+def test_the_head_camera_is_the_colour_stream_whatever_its_number(tmp_path):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        from head_camera import head_camera
+    finally:
+        sys.path.pop(0)
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    (usb / "serial").write_text("CL1\n")
+    for node, interface, index in (("video0", "02", "0"), ("video1", "00", "1"), ("video2", "00", "0")):
+        (usb / interface).mkdir(exist_ok=True)
+        (usb / interface / "bInterfaceNumber").write_text(interface + "\n")
+        (tmp_path / "class" / node).mkdir(parents=True)
+        (tmp_path / "class" / node / "index").write_text(index + "\n")
+        (tmp_path / "class" / node / "device").symlink_to(usb / interface)
+    assert head_camera("CL1", tmp_path / "class") == "/dev/video2"
+    with pytest.raises(RuntimeError, match="not found"):
+        head_camera("CL2", tmp_path / "class")

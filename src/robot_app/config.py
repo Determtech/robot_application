@@ -154,6 +154,7 @@ class OpenpiClientConfig(_Section):
     port: int = 8001
     calibration: str = "/home/hche984/determ/robot_application/config/calibration/xlerobot_left.json"
     extra_args: list[str] = Field(default_factory=list)  # e.g. ["--steps", "25", "--max-step", "15"]
+    vision_model: str = "gemma4:26b"  # in the local Ollama; finds the cups (scripts/cup_watch.py)
     # true: work until the head camera shows no cup on the table, at most duration_s. false: exactly duration_s.
     until_clear: bool = True
     duration_s: float = 300.0

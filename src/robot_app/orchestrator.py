@@ -57,6 +57,7 @@ class Stage(str, Enum):
     VALIDATE_COMMAND = "VALIDATE_COMMAND"
     START_TASK = "START_TASK"
     CHECK_NAVIGATION = "CHECK_NAVIGATION"
+    CHECK_VLA = "CHECK_VLA"
     NAVIGATE_TO_TABLE = "NAVIGATE_TO_TABLE"
     RELEASE_BASE = "RELEASE_BASE"
     ADJUST_POSE = "ADJUST_POSE"
@@ -337,6 +338,14 @@ class Orchestrator:
         task_id = report.task_id
         table = self.config.tables[command.table_id]
         thing = self.config.objects[command.object]
+
+        # Before the base moves: find out now, not at the table, that the policy cannot run.
+        if not self.vla.is_mock:
+            self._stage = Stage.CHECK_VLA
+            problems = self.vla.preflight()
+            if problems:
+                raise _StageFailed(Stage.CHECK_VLA, "; ".join(problems), False)
+            self._record(report, log, Stage.CHECK_VLA, "ok", self.vla.describe(), False)
 
         # 2-4. Outbound navigation. Navigation captures the start pose before moving; acceptance means it did.
         reference_name = f"{task_id}_start"

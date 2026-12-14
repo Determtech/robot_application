@@ -92,10 +92,11 @@ vla:
       - --robot.port=/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14028826-if00
       # Largest distance (degrees; percent for the gripper) a command may be from the present position.
       - --robot.max_relative_target=15
+      # The head camera is given by USB socket: its by-id name can lead to the infrared stream after a restart.
       # Camera names are the policy's image names: base_0_rgb = head Femto Bolt, left_wrist_0_rgb = wrist camera.
       - >-
         --robot.cameras={
-        base_0_rgb: {type: opencv, index_or_path: /dev/v4l/by-id/usb-Orbbec_Orbbec_Femto_Bolt_3D_Camera_CL876410046-video-index0, width: 1280, height: 720, fps: 30, fourcc: MJPG},
+        base_0_rgb: {type: opencv, index_or_path: /dev/v4l/by-path/platform-NVDA8000:00-usb-0:1:1.0-video-index0, width: 1280, height: 720, fps: 30, fourcc: MJPG},
         left_wrist_0_rgb: {type: opencv, index_or_path: /dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._USB2.0_CAM1_USB2.0_CAM1-video-index0, width: 640, height: 480, fps: 30, fourcc: MJPG}}
     extra_args: ["--strategy.type=base", "--inference.type=sync", "--fps=30", "--play_sounds=false"]
     duration_s: 60

@@ -18,6 +18,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
+from head_camera import head_camera
 from lerobot.configs.policies import PreTrainedConfig
 from lerobot.motors import Motor, MotorCalibration, MotorNormMode
 from lerobot.motors.feetech import FeetechMotorsBus
@@ -26,7 +27,6 @@ from lerobot.utils import register_third_party_plugins
 
 ROOT = Path(__file__).resolve().parents[1]
 ARM_PORT = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14028826-if00"
-HEAD = "/dev/v4l/by-id/usb-Orbbec_Orbbec_Femto_Bolt_3D_Camera_CL876410046-video-index0"
 WRIST = "/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._USB2.0_CAM1_USB2.0_CAM1-video-index0"
 
 
@@ -85,7 +85,7 @@ def main() -> None:
     parser.add_argument("--policy", type=Path, default=ROOT / "models/coffee_run_29999_lerobot")
     parser.add_argument("--calibration", type=Path, default=ROOT / "config/calibration/xlerobot_left.json")
     parser.add_argument("--port", default=ARM_PORT)
-    parser.add_argument("--head", default=HEAD)
+    parser.add_argument("--head", help="default: the Femto Bolt colour stream, found by serial number")
     parser.add_argument("--head-size", type=size, default=(1280, 720))
     parser.add_argument("--wrist", default=WRIST)
     parser.add_argument("--wrist-size", type=size, default=(640, 480))
@@ -95,7 +95,7 @@ def main() -> None:
     args = parser.parse_args()
 
     names, state, problems = read_arm(args.port, args.calibration)
-    head, wrist = grab(args.head, *args.head_size), grab(args.wrist, *args.wrist_size)
+    head, wrist = grab(args.head or head_camera(), *args.head_size), grab(args.wrist, *args.wrist_size)
     if args.save:
         args.save.mkdir(parents=True, exist_ok=True)
         for name, image in (("head", head), ("wrist", wrist)):

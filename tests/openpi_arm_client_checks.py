@@ -249,6 +249,7 @@ def check_an_already_clear_table_moves_nothing():
     table = Table(cups=0)
     code, out = said(table.run)
     assert code == 0 and "TABLE CLEAR" in out and not table.arm.powered and not table.arm.commands
+    assert "never switched on" in out and "dry run" not in out, out
 
 
 def check_it_does_not_leave_with_a_cup_in_the_gripper():

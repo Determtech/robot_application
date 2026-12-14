@@ -274,9 +274,19 @@ class OpenpiClientAdapter(LerobotRolloutAdapter):
         ).returncode:
             problems.append(f"lerobot, msgpack or websockets missing (fix: {self.config.python} -m pip install "
                             "websockets msgpack)")
+        if not problems:
+            problems.extend(self._hardware_problems())
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        if self.config.until_clear:
+            try:
+                with opener.open("http://127.0.0.1:11434/api/tags", timeout=3) as reply:
+                    models = [model.get("name") for model in json.load(reply).get("models", [])]
+                if self.config.vision_model not in models:
+                    problems.append(f"vision model {self.config.vision_model} is not in Ollama")
+            except (OSError, ValueError):
+                problems.append("Ollama does not answer; it finds the cups on the table")
         try:
             url = f"http://{self.config.host}:{self.config.port}/healthz"
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(url, timeout=3) as reply:
                 healthy = reply.status == 200
         except (OSError, ValueError):
@@ -286,11 +296,27 @@ class OpenpiClientAdapter(LerobotRolloutAdapter):
                             "scripts/serve_openpi.py and wait for READY")
         return problems
 
+    def _hardware_problems(self) -> list[str]:
+        """Opens both cameras and reads the arm, as the run will. Nothing is written to the motors."""
+        try:
+            done = subprocess.run(
+                [self.config.python, self.config.script, "--check", f"--calibration={self.config.calibration}"],
+                capture_output=True, text=True, timeout=60,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return [f"left arm and camera check did not finish: {e}"]
+        if done.returncode == 0:
+            return []
+        lines = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+        failed = [line for line in lines if line.startswith("CHECK FAILED")]
+        return [f"left arm or cameras: {(failed or lines or ['no output'])[-1]}"]
+
     def command(self, instruction: str) -> list[str]:
         return [
             self.config.python, "-u", self.config.script, "--move",
             f"--host={self.config.host}", f"--port={self.config.port}",
             f"--calibration={self.config.calibration}",
+            f"--vision-model={self.config.vision_model}",
             *self.config.extra_args,
             f"--task={instruction}",
             f"--{'max-duration' if self.config.until_clear else 'duration'}={self.config.duration_s:g}",

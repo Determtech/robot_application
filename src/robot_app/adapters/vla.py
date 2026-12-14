@@ -7,6 +7,9 @@ A rollout that finishes says nothing about whether the cups are gone: ``lerobot-
 for a fixed duration and stops. So this adapter reports only "rollout completed"; clearing is verified
 separately (see ``orchestrator`` and ``operator``).
 
+``OpenpiClientAdapter`` runs ``scripts/openpi_arm_client.py`` instead: the same contract, with the policy served by
+openpi (JAX) in another process.
+
 ``MockVlaAdapter`` is SIMULATED.
 """
 
@@ -17,11 +20,12 @@ import json
 import os
 import subprocess
 import time
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from ..config import LerobotRolloutConfig, MockVlaConfig
+from ..config import LerobotRolloutConfig, MockVlaConfig, OpenpiClientConfig
 from .process import ManagedProcess, ProcessResult
 
 
@@ -134,6 +138,15 @@ class LerobotRolloutAdapter(VlaAdapter):
                     "lerobot_robot_xlerobot_nohead",
                     "pip install --no-deps -e <robot_application>/plugins/lerobot_robot_xlerobot_nohead",
                 ))
+            try:
+                uses_resize = "openpi_image_resize" in (policy / "policy_preprocessor.json").read_text()
+            except OSError:
+                uses_resize = False
+            if uses_resize:
+                modules.append((
+                    "lerobot_policy_openpi_resize",
+                    "pip install --no-deps -e <robot_application>/plugins/lerobot_policy_openpi_resize",
+                ))
             for module, fix in modules:
                 found = subprocess.run(
                     [str(python), "-c", f"import importlib.util,sys;sys.exit(importlib.util.find_spec('{module}') is None)"],
@@ -234,4 +247,71 @@ class LerobotRolloutAdapter(VlaAdapter):
             None,
             "No stow routine exists in the VLA or XLeRobot repositories. lerobot-rollout moved the arms back to "
             "the joint positions they had when the rollout started and then released them (torque off by default).",
+        )
+
+
+class OpenpiClientAdapter(LerobotRolloutAdapter):
+    """Wraps ``scripts/openpi_arm_client.py --move``, which prints the same closing lines as lerobot-rollout.
+
+    Exit 0: finished or stopped, arm released. Exit 1 with "terminal fault": arm released. Anything else,
+    including its exit 3 (release not confirmed), leaves the arm's state unknown.
+    """
+
+    config: OpenpiClientConfig
+
+    def describe(self) -> str:
+        return f"openpi policy server at {self.config.host}:{self.config.port}, left arm [REAL MOTION]"
+
+    def preflight(self) -> list[str]:
+        problems = [
+            f"{label} not found: {path}"
+            for label, path in (("XLeRobot Python", self.config.python), ("arm client", self.config.script),
+                                ("arm calibration file", self.config.calibration))
+            if not Path(path).is_file()
+        ]
+        if not problems and subprocess.run(
+            [self.config.python, "-c", "import lerobot, msgpack, websockets"], capture_output=True
+        ).returncode:
+            problems.append(f"lerobot, msgpack or websockets missing (fix: {self.config.python} -m pip install "
+                            "websockets msgpack)")
+        try:
+            url = f"http://{self.config.host}:{self.config.port}/healthz"
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(url, timeout=3) as reply:
+                healthy = reply.status == 200
+        except (OSError, ValueError):
+            healthy = False
+        if not healthy:
+            problems.append(f"no openpi policy server at {self.config.host}:{self.config.port}: start "
+                            "scripts/serve_openpi.py and wait for READY")
+        return problems
+
+    def command(self, instruction: str) -> list[str]:
+        return [
+            self.config.python, "-u", self.config.script, "--move",
+            f"--host={self.config.host}", f"--port={self.config.port}",
+            f"--calibration={self.config.calibration}",
+            *self.config.extra_args,
+            f"--task={instruction}",
+            f"--{'max-duration' if self.config.until_clear else 'duration'}={self.config.duration_s:g}",
+        ]
+
+    def interpret(self, result: ProcessResult) -> RolloutResult:
+        outcome = super().interpret(result)
+        if outcome.stopped is not True or result.exit_code != 0 or result.cancelled or result.timed_out:
+            return outcome
+        lines = result.output.splitlines()
+        if "TABLE CLEAR" in lines:
+            return RolloutResult(True, True, "the head camera shows no cup on the table", details=outcome.details)
+        if "TABLE NOT CLEAR" in lines:
+            return RolloutResult(
+                False, True, f"cups are still on the table after {self.config.duration_s:g} s", details=outcome.details
+            )
+        return outcome
+
+    def prepare_for_travel(self) -> TravelPreparation:
+        return TravelPreparation(
+            None,
+            "The arm client moved the left arm back to the pose it started in and then released it (torque off). "
+            "There is no stow routine.",
         )

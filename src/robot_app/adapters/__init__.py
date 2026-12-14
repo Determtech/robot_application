@@ -1,6 +1,6 @@
 from .back_off import BackOffAdapter, BackOffResult, MockBackOffAdapter, WheelBackOffAdapter
 from .adjustment import AdjustmentAdapter, AdjustmentResult, AlignToTableAdapter, MockAdjustmentAdapter
-from .vla import LerobotRolloutAdapter, MockVlaAdapter, RolloutResult, TravelPreparation, VlaAdapter
+from .vla import LerobotRolloutAdapter, MockVlaAdapter, OpenpiClientAdapter, RolloutResult, TravelPreparation, VlaAdapter
 
 __all__ = [
     "AdjustmentAdapter",
@@ -9,6 +9,7 @@ __all__ = [
     "BackOffAdapter",
     "BackOffResult",
     "LerobotRolloutAdapter",
+    "OpenpiClientAdapter",
     "MockAdjustmentAdapter",
     "MockBackOffAdapter",
     "MockVlaAdapter",

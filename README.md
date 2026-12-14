@@ -34,7 +34,7 @@ The application never starts, stops or restarts Ollama or the navigation service
 | Navigation, physical mode | Run on the robot, supervised, both legs of the full pipeline (2026-11-24) |
 | Wheel-port handover and back-off | Run on the robot: room-map frees the port at the table, the base reverses 0.15 m before the return |
 | Adjustment adapter | Run on the robot through the application: `BASE_READY` at the coffee table after physical navigation (8 steps, final error 0.85 cm / 0.23 cm / 1.2 deg). Not yet tried at the computer table |
-| VLA adapter | The fine-tuned `coffee_run_29999` loads through the real command and passes `scripts/vla_dry_check.py` (live cameras and arm angles, no motion). Never moved the arm |
+| VLA adapter | `coffee_run_29999` runs from its original JAX weights in openpi and, converted, in lerobot; both agree within about 1 degree. The left-arm client has moved cups to the tray on its own; working until the table is clear, and the pipeline, are not yet run on the robot |
 | pi0.5 model | `lerobot/pi05_base`, the generic base model. It is not trained for this robot and will not pick up cups |
 | Cups-cleared and travel-readiness checks | Operator confirmation. No repository can measure either |
 

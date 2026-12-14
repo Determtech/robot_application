@@ -4,7 +4,7 @@
 Input: the PyTorch weights from openpi's convert_jax_model_to_pytorch.py, the run's norm_stats.json and a local
 PaliGemma tokenizer. Output: config.json, model.safetensors and the pre/post-processors with the training statistics.
 
-No robot and no camera. Run with the XLeRobot Python:
+No robot and no camera. Needs plugins/lerobot_policy_openpi_resize installed. Run with the XLeRobot Python:
     ~/determ/XLeRobot/.venv/bin/python scripts/build_vla_checkpoint.py --chunk-size 50
 """
 
@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 import torch
+from lerobot_policy_openpi_resize import OpenpiImageResizeStep
 from lerobot.configs.types import FeatureType, PolicyFeature
 from lerobot.policies.pi05.configuration_pi05 import PI05Config
 from lerobot.policies.pi05.modeling_pi05 import PI05Policy
@@ -58,6 +59,8 @@ def main() -> None:
     )
     policy = PI05Policy.from_pretrained(str(args.weights), config=config, strict=True)
     preprocessor, postprocessor = make_pi05_pre_post_processors(config, dataset_stats=stats)
+    # Shrink images as openpi does in training, before anything else sees them (the model then leaves them alone).
+    preprocessor.steps = [OpenpiImageResizeStep(), *preprocessor.steps]
     policy.save_pretrained(args.output)
     preprocessor.save_pretrained(args.output)
     postprocessor.save_pretrained(args.output)

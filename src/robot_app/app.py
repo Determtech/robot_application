@@ -10,6 +10,7 @@ from .adapters import (
     AlignToTableAdapter,
     BackOffAdapter,
     LerobotRolloutAdapter,
+    OpenpiClientAdapter,
     MockAdjustmentAdapter,
     MockBackOffAdapter,
     MockVlaAdapter,
@@ -61,6 +62,8 @@ def build_adjustment(config: AppConfig) -> AdjustmentAdapter:
 def build_vla(config: AppConfig) -> VlaAdapter:
     if config.vla.adapter == "mock":
         return MockVlaAdapter(config.vla.mock)
+    if config.vla.adapter == "openpi_client":
+        return OpenpiClientAdapter(config.vla.openpi_client, Path(config.log_dir) / "subprocess")
     return LerobotRolloutAdapter(config.vla.lerobot_rollout, Path(config.log_dir) / "subprocess")
 
 

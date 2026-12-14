@@ -16,7 +16,7 @@ Related documents: [README](../README.md) · [USAGE](USAGE.md) · [NAVIGATION_CO
 | Wheel-port handover (`RELEASE_BASE` / `ACQUIRE_BASE`) | Real, run on the robot | same task |
 | Table alignment (`align_to_table.py`) | Real, run on the robot at the coffee table | `BASE_READY`, 8 steps |
 | Back-off, 0.15 m straight back | Real, run on the robot | 0.150 m in 3.00 s, stop confirmed |
-| VLA cup picking (`lerobot-rollout`, pi0.5) | **Mock** in every robot run. The fine-tuned `coffee_run_29999` passes the read-only check on live cameras and arm angles (2026-12-14) | Not yet run on the arm; `config/physical_vla.yaml` is ready for a supervised run |
+| VLA cup picking (pi0.5, `coffee_run_29999`) | Run on the left arm alone 2026-12-14 (19 s: cups moved to the tray). openpi serves the original JAX weights (`scripts/serve_openpi.py`); `scripts/openpi_arm_client.py` drives the arm until the head camera shows no cup on the table (`scripts/cup_watch.py`, `gemma4:26b` in Ollama) | Not yet run inside the pipeline; the until-clear mode not yet run on the arm |
 | Cups-cleared check | Operator confirmation | No sensor can measure it |
 | Arms-stowed / travel-ready check | Operator confirmation | No sensor can measure it |
 
@@ -287,7 +287,7 @@ Problems found and fixed on the way:
 
 | Gap | Needed | Where |
 | --- | --- | --- |
-| Cup-picking policy | Confirm prompt, action horizon (50 assumed), fps and head camera resolution of `coffee_run_29999` with the trainer, then a supervised arm run | trainer + supervised run |
+| Cup-picking policy | Supervised run of the left arm alone until the table is clear, then the pipeline with `config/physical_vla.yaml` | supervised run |
 | Gated tokenizer | Hugging Face access to `google/paligemma-3b-pt-224` and `hf auth login` in the XLeRobot environment | XLeRobot `.venv` |
 | Arm calibration | `lerobot-calibrate --robot.type=xlerobot_nohead …` (interactive, arms only) | robot |
 | Cameras for the policy | `robot_args` camera definitions with names matching the checkpoint | config |

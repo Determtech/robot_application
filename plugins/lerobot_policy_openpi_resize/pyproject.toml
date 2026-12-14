@@ -1,0 +1,14 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lerobot_policy_openpi_resize"
+version = "0.1.0"
+description = "Preprocessor step that shrinks camera images exactly as openpi does in training"
+requires-python = ">=3.10"
+# Installed into the XLeRobot environment, next to lerobot (which brings numpy, pillow and torch).
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["lerobot_policy_openpi_resize"]

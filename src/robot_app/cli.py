@@ -129,13 +129,16 @@ def cmd_doctor(args) -> int:
     _doctor_navigation(config, line)
 
     # The real adapters are always checked, so this also shows what is missing before switching to them.
-    from .adapters import AlignToTableAdapter, LerobotRolloutAdapter
+    from .adapters import AlignToTableAdapter, LerobotRolloutAdapter, OpenpiClientAdapter
 
     for title, selected, adapter in (
         ("Adjustment (align_to_table.py)", config.adjustment.adapter == "align_to_table",
          AlignToTableAdapter(config.adjustment.align_to_table, Path(config.log_dir))),
         ("VLA (lerobot-rollout + pi0.5)", config.vla.adapter == "lerobot_rollout",
          LerobotRolloutAdapter(config.vla.lerobot_rollout, Path(config.log_dir))),
+        *([("VLA (openpi server + left arm client)", True,
+            OpenpiClientAdapter(config.vla.openpi_client, Path(config.log_dir)))]
+          if config.vla.adapter == "openpi_client" else []),
     ):
         print(f"{title} - {'SELECTED' if selected else 'not selected (mock in use)'}")
         if isinstance(adapter, AlignToTableAdapter):

@@ -22,6 +22,7 @@ from lerobot.configs.policies import PreTrainedConfig
 from lerobot.motors import Motor, MotorCalibration, MotorNormMode
 from lerobot.motors.feetech import FeetechMotorsBus
 from lerobot.policies.factory import get_policy_class, make_pre_post_processors
+from lerobot.utils import register_third_party_plugins
 
 ROOT = Path(__file__).resolve().parents[1]
 ARM_PORT = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14028826-if00"
@@ -100,6 +101,7 @@ def main() -> None:
         for name, image in (("head", head), ("wrist", wrist)):
             cv2.imwrite(str(args.save / f"{name}.png"), cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
 
+    register_third_party_plugins()  # the checkpoint names the openpi_image_resize step
     config = PreTrainedConfig.from_pretrained(args.policy)
     policy = get_policy_class(config.type).from_pretrained(args.policy, config=config, strict=True).to("cuda").eval()
     pre, post = make_pre_post_processors(config, pretrained_path=str(args.policy))

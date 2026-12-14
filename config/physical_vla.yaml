@@ -1,16 +1,17 @@
 # FULL PHYSICAL PIPELINE WITH THE REAL VLA. Supervised only. The base AND the left arm move.
 #
 # As physical_adjust.yaml, but VLA_PICK runs the fine-tuned pi0.5 checkpoint coffee_run_29999 on the left SO-101
-# arm. NOT YET RUN ON THE ROBOT. Before the first run:
-#   - confirm with the trainer: prompt (objects.cup.vla_task), action horizon (chunk size in the checkpoint), fps
-#     and the head camera resolution used for the training data
-#   - the read-only check passes: scripts/vla_dry_check.py
+# arm: openpi serves the original JAX weights and scripts/openpi_arm_client.py drives the arm. NOT YET RUN ON THE
+# ROBOT. Before the first run:
+#   - start the policy server in another terminal and wait for READY (command in scripts/serve_openpi.py)
+#   - the client passes its dry run: ~/determ/XLeRobot/.venv/bin/python scripts/openpi_arm_client.py
+#   - a supervised run of the arm alone went well: the same command with --move
 #   - everything listed in physical_adjust.yaml
 #
 #   .venv/bin/robot-app --config config/physical_vla.yaml doctor
 #   .venv/bin/robot-app --config config/physical_vla.yaml --confirm-real-motion -v run "Pick up all cups at the coffee table"
 #
-# Stop: Ctrl-C (the rollout moves the arm back to where it started over 3 s, then releases it: torque off, the arm
+# Stop: Ctrl-C (the client moves the arm back to where it started over 3 s or more, then releases it: torque off, the arm
 # can drop). Power cutoff if needed.
 
 ollama:
@@ -30,7 +31,7 @@ tables:
 objects:
   cup:
     aliases: ["cup", "cups", "mug", "mugs"]
-    vla_task: "pick up all the cups on the table"
+    vla_task: "Grab all the cups on the table then put them into the box"  # the training prompt
 
 navigation:
   adapter: http
@@ -75,7 +76,12 @@ back_off:
     speed_mps: 0.05        # 3 s for 0.15 m, open loop
 
 vla:
-  adapter: lerobot_rollout
+  adapter: openpi_client       # openpi_client (JAX, original weights) | lerobot_rollout (PyTorch, converted)
+  openpi_client:
+    port: 8001                 # 8000 is room-map
+    extra_args: ["--fps", "30", "--steps", "25", "--max-step", "15"]
+    until_clear: true          # work until the head camera shows no cup on the table, then check again at rest
+    duration_s: 300            # give up after this long; the task then stops at the table
   lerobot_rollout:
     # Built by scripts/build_vla_checkpoint.py from models/coffee_run_29999
     policy_path: /home/hche984/determ/robot_application/models/coffee_run_29999_lerobot

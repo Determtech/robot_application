@@ -141,10 +141,31 @@ class LerobotRolloutConfig(_Section):
     stop_grace_s: float = 30.0
 
 
+class OpenpiClientConfig(_Section):
+    """Runs scripts/openpi_arm_client.py: the left arm, driven by a policy served by scripts/serve_openpi.py.
+
+    The server is started by hand before the run; the application neither starts nor stops it.
+    """
+
+    python: str = "/home/hche984/determ/XLeRobot/.venv/bin/python"
+    script: str = "/home/hche984/determ/robot_application/scripts/openpi_arm_client.py"
+    workdir: str = "/home/hche984/determ/robot_application"
+    host: str = "127.0.0.1"
+    port: int = 8001
+    calibration: str = "/home/hche984/determ/robot_application/config/calibration/xlerobot_left.json"
+    extra_args: list[str] = Field(default_factory=list)  # e.g. ["--steps", "25", "--max-step", "15"]
+    # true: work until the head camera shows no cup on the table, at most duration_s. false: exactly duration_s.
+    until_clear: bool = True
+    duration_s: float = 300.0
+    startup_margin_s: float = 120.0  # vision model, cameras, motors, the way back and the final check
+    stop_grace_s: float = 60.0  # it may be waiting for the vision model, then goes back to the start pose
+
+
 class VlaConfig(_Section):
-    adapter: Literal["mock", "lerobot_rollout"] = "mock"
+    adapter: Literal["mock", "lerobot_rollout", "openpi_client"] = "mock"
     mock: MockVlaConfig = Field(default_factory=MockVlaConfig)
     lerobot_rollout: LerobotRolloutConfig = Field(default_factory=LerobotRolloutConfig)
+    openpi_client: OpenpiClientConfig = Field(default_factory=OpenpiClientConfig)
 
 
 class MockBackOffConfig(_Section):
@@ -224,7 +245,7 @@ class AppConfig(_Section):
 
     @property
     def vla_moves_robot(self) -> bool:
-        return self.vla.adapter == "lerobot_rollout"
+        return self.vla.adapter != "mock"
 
     @property
     def back_off_moves_robot(self) -> bool:
@@ -246,7 +267,7 @@ class AppConfig(_Section):
     def _consistent(self) -> "AppConfig":
         if self.vla_moves_robot and not self.adjustment_moves_robot:
             raise ValueError(
-                "vla.adapter is 'lerobot_rollout' but adjustment is mock or dry-run: the arms would move "
+                f"vla.adapter is '{self.vla.adapter}' but adjustment is mock or dry-run: the arms would move "
                 "at a table the base was never aligned to. Use the mock VLA, or run the real adjustment."
             )
         real_stage = self.moves_robot

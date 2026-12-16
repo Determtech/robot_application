@@ -14,4 +14,4 @@ def test_openpi_arm_client_with_a_fake_arm(tmp_path):
     checks = Path(__file__).with_name("openpi_arm_client_checks.py")
     done = subprocess.run([str(PYTHON), str(checks), str(tmp_path)], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert done.stdout.count("ok check_") == 18
+    assert done.stdout.count("ok check_") == 19

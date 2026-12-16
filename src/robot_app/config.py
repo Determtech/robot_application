@@ -205,10 +205,13 @@ class VerificationConfig(_Section):
     """How the two conditions no repository can measure are established.
 
     'operator': a person is asked. 'simulated': a fixed answer, for mock runs and tests only.
+    'measured': nobody is asked. Only with vla.adapter openpi_client and until_clear, which check both themselves:
+    the head camera shows no cup on the table, and the arm is back in the pose it had on the way to the table.
+    Nothing checks the space behind the robot.
     """
 
-    cups_cleared: Literal["operator", "simulated"] = "simulated"
-    travel_ready: Literal["operator", "simulated"] = "simulated"
+    cups_cleared: Literal["operator", "measured", "simulated"] = "simulated"
+    travel_ready: Literal["operator", "measured", "simulated"] = "simulated"
     simulated_cups_cleared: Answer = "yes"
     simulated_travel_ready: Answer = "yes"
 
@@ -277,6 +280,13 @@ class AppConfig(_Section):
                 raise ValueError(
                     f"verification.{name} is 'simulated' while a stage that moves the real robot is "
                     "configured. Use 'operator': no repository can measure this."
+                )
+            if getattr(self.verification, name) == "measured" and not (
+                self.vla.adapter == "openpi_client" and self.vla.openpi_client.until_clear
+            ):
+                raise ValueError(
+                    f"verification.{name} is 'measured' but only vla.adapter 'openpi_client' with until_clear: true "
+                    "measures it. Use 'operator'."
                 )
         nav = self.navigation
         bench = self.safety.allow_real_stages_without_navigation_motion

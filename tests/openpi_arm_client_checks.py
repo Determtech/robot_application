@@ -226,6 +226,7 @@ def check_it_works_until_the_table_is_clear_then_goes_home():
     table = Table(cups=3)
     code, out = said(table.run)
     assert code == 0 and "TABLE CLEAR" in out and "NOT CLEAR" not in out, out
+    assert "ARM HOME" in out.splitlines(), out
     assert 24 <= table.clock.now < 60 and np.allclose(table.arm.position, REST) and table.arm.released
 
 
@@ -274,6 +275,19 @@ def check_boxes_are_sorted_into_table_and_tray():
         except cup_watch.LookFailed:
             continue
         raise AssertionError(f"accepted {bad!r}")
+
+
+def check_an_arm_that_does_not_get_home_is_reported():
+    table = Table(cups=1)
+    command = table.arm.command
+
+    def stuck(target):
+        command(target)
+        table.arm.position[1] = REST[1] + 25  # held up by something
+
+    table.arm.command = stuck
+    code, out = said(lambda: table.run("--max-duration", "40"))
+    assert "ARM NOT HOME: shoulder_lift is 25 degrees away" in out and "ARM HOME" not in out.splitlines(), out
 
 
 def check_a_cup_seen_only_in_an_enlarged_view_counts():

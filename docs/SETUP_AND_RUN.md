@@ -260,6 +260,10 @@ The task stops at `CHECK_VLA`, before the base moves, when the policy server or 
 table the arm works until the head camera shows no cup on it, for at most 5 minutes, goes back to its start pose and
 is released. If cups remain, the robot stays at the table.
 
+**Nobody is asked before the robot drives away.** When the camera shows a clear table and the arm is measured back in
+its start pose, the base reverses 0.25 m and drives to the start. Keep the space behind the robot clear. To be asked
+again, set both `verification` entries to `operator`.
+
 ### Commands the parser accepts
 
 - Only "pick up all <object> at <table>" is accepted. "Pick up the cup" means quantity one and is refused.

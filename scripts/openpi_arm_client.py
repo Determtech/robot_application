@@ -14,7 +14,7 @@ Run with the XLeRobot Python, with the server already READY:
 Stopping: Ctrl-C (or SIGTERM) goes back to the start pose and releases. A second Ctrl-C releases at once, wherever
 the arm is. Neither is an emergency stop: cut the arm's power for that.
 
-The last lines say "TABLE CLEAR" or "TABLE NOT CLEAR". Exit codes: 0 finished or stopped, arm released; 1 fault or refused, arm released or never powered;
+The last lines say "TABLE CLEAR" or "TABLE NOT CLEAR", and "ARM HOME" or "ARM NOT HOME" (measured). Exit codes: 0 finished or stopped, arm released; 1 fault or refused, arm released or never powered;
 3 the arm could not be confirmed released.
 """
 
@@ -42,6 +42,7 @@ NEAR_START = 20.0  # degrees: the policy has put the arm back to rest by itself
 GRIPPER_OPEN = 55.0  # percent: too wide to be holding a cup (it closed to about 40 on one)
 CLEAR_PATIENCE_S = 10.0  # how long a clear table may wait for the policy to put the arm to rest
 CONFIRM_LOOKS = 3
+HOME_TOLERANCE = 10.0  # degrees: the arm counts as back at its start pose within this
 MAX_OUTSIDE_TICKS = 60  # about 5 degrees: how far outside its calibrated range a joint may rest
 
 
@@ -266,6 +267,12 @@ def return_to(arm, start: np.ndarray, args, stop, sleep=time.sleep) -> bool:
     return True
 
 
+def home_error(arm, start: np.ndarray) -> tuple[float, str]:
+    """Largest distance of a joint from the start pose, as measured. The gripper does not matter for driving."""
+    off = np.abs(arm.state() - start)[:5]
+    return float(off.max()), JOINTS[int(off.argmax())]
+
+
 def confirm_clear(arm, look, stop, sleep=time.sleep) -> bool:
     """Several looks in a row, all without a cup on the table. A look that fails counts as not clear."""
     for _ in range(CONFIRM_LOOKS):
@@ -307,7 +314,7 @@ def run(arm, connect_server, args, stop, record=lambda **_: None, look=None, sta
 
     ``look`` (picture -> cup_watch.Look) is needed unless --duration is given; ``start_look`` is for tests.
     """
-    fault, outcome, start = "", "", None
+    fault, outcome, start, home = "", "", None, ""
     clock, sleep = timing.get("clock", time.monotonic), timing.get("sleep", time.sleep)
     try:
         server = connect_server()
@@ -339,6 +346,13 @@ def run(arm, connect_server, args, stop, record=lambda **_: None, look=None, sta
         except Exception as e:
             fault = fault or f"return to the start pose failed: {e}"
             print(f"Could not go back to the start pose: {e}", flush=True)
+    if start is not None:
+        try:
+            sleep(0.3)
+            off, joint = home_error(arm, start)
+            home = "ARM HOME" if off <= HOME_TOLERANCE else f"ARM NOT HOME: {joint} is {off:.0f} degrees away"
+        except Exception as e:
+            home = f"ARM NOT HOME: could not read it ({e})"
     powered = arm.powered
     if not arm.release():
         print("ARM NOT CONFIRMED RELEASED: keep clear and cut its power", flush=True)
@@ -346,6 +360,7 @@ def run(arm, connect_server, args, stop, record=lambda **_: None, look=None, sta
     if fault:
         print(f"Rollout ended by a terminal fault: {fault}", flush=True)
         return 1
+    print(home, flush=True)
     if outcome in ("clear", "not clear"):
         print("TABLE CLEAR" if outcome == "clear" else "TABLE NOT CLEAR", flush=True)
     elif outcome == "elapsed":

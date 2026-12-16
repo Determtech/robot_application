@@ -70,10 +70,10 @@ adjustment:
 
 back_off:
   adapter: wheels          # off | mock | wheels
-  distance_m: 0.15         # straight back (-x), so the tray clears the table before navigation turns
+  distance_m: 0.25         # straight back (-x), so the tray clears the table before navigation turns
   wheels:
     port: /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14114980-if00
-    speed_mps: 0.05        # 3 s for 0.15 m, open loop
+    speed_mps: 0.05        # 5 s for 0.25 m, open loop
 
 vla:
   adapter: openpi_client       # openpi_client (JAX, original weights) | lerobot_rollout (PyTorch, converted)
@@ -102,8 +102,9 @@ vla:
     duration_s: 60
 
 verification:
-  cups_cleared: operator
-  travel_ready: operator
+  # Nobody is asked: once the arm is done, the base reverses and drives back by itself. 'operator' asks again.
+  cups_cleared: measured       # the head camera shows no cup on the table, three times with the arm out of the way
+  travel_ready: measured       # the arm is measured back in its start pose; NOTHING checks the space behind the robot
 
 recovery:
   return_after_manipulation_failure: false

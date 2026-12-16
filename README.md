@@ -34,7 +34,7 @@ The application never starts, stops or restarts Ollama or the navigation service
 | Navigation, physical mode | Run on the robot, supervised, both legs of the full pipeline (2026-11-24) |
 | Wheel-port handover and back-off | Run on the robot: room-map frees the port at the table, the base reverses 0.15 m before the return |
 | Adjustment adapter | Run on the robot through the application: `BASE_READY` at the coffee table after physical navigation (8 steps, final error 0.85 cm / 0.23 cm / 1.2 deg). Not yet tried at the computer table |
-| VLA adapter | `coffee_run_29999` runs from its original JAX weights in openpi and, converted, in lerobot; both agree within about 1 degree. The left-arm client has moved cups to the tray on its own; working until the table is clear, and the pipeline, are not yet run on the robot |
+| VLA adapter | Run on the robot inside the pipeline (2026-12-15): `coffee_run_29999`, served by openpi, moved 3 of 3 cups to the tray and stopped by itself when the head camera saw a clear table. The complete run including the way back is still to be done |
 | pi0.5 model | `lerobot/pi05_base`, the generic base model. It is not trained for this robot and will not pick up cups |
 | Cups-cleared and travel-readiness checks | Operator confirmation. No repository can measure either |
 
@@ -86,7 +86,8 @@ For "Pick up all cups at the coffee table":
 7. Run the VLA cup picking.
 8. Verify that all cups are cleared. A finished rollout does not count.
 9. Prepare the robot for travel.
-   With `back_off` configured, reverse straight back (0.15 m by default) so the tray clears the table.
+   With `back_off` configured, reverse straight back (0.15 m by default, 0.25 m in `config/physical_vla.yaml`)
+   so the tray clears the table.
 10. Navigate back to the saved starting pose.
 11. Wait for confirmed arrival, stopping and control release.
 12. Report overall success.
@@ -255,6 +256,14 @@ table room-map frees the wheel port, `align_to_table.py` aligns to the tag cube 
 to find it). After the travel check the base reverses 0.15 m straight back (`BACK_OFF`, `scripts/back_off.py`,
 open loop at 0.05 m/s with a verified stop) so the tray clears the table, then room-map takes the port back for
 the return leg. Put the cube on the table first.
+
+`config/physical_vla.yaml` is the same run with real cup picking: the left arm runs pi0.5 (`coffee_run_29999`,
+served by openpi, `scripts/openpi_arm_client.py`) until the head camera shows no cup on the table, then goes back
+to its start pose. **Nobody is asked anything before the robot drives away**
+(`verification: measured`): the camera must see a clear table three times in a row, and the arm must be measured
+within 10° of its start pose. Then the base reverses 0.25 m and drives back to the start. Nothing checks the space
+behind the robot, so keep it clear. If cups remain or the arm is not home, the robot stays at the table. Setup and
+the policy server command: `docs/SETUP_AND_RUN.md` section 5.7.
 
 Back at the start, room-map turns the robot to the heading it had when the task began. With room-map
 `feature/robot-app-integration` from 2026-11-24 that final turn holds while the robot stays within

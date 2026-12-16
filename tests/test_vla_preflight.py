@@ -86,10 +86,14 @@ def test_openpi_client_results_map_like_a_rollout(tmp_path):
 
 def test_openpi_client_reports_whether_the_table_is_clear(tmp_path):
     clear = openpi_run(tmp_path, "import sys; assert '--max-duration=2' in sys.argv\n"
-                                 "print('TABLE CLEAR'); print('Rollout finished, arm released')")
-    assert clear.completed and clear.stopped is True
+                                 "print('ARM HOME'); print('TABLE CLEAR'); print('Rollout finished, arm released')")
+    assert clear.completed and clear.stopped is True and clear.cleared is True and clear.arm_home is True
+    away = openpi_run(tmp_path, "print('ARM NOT HOME: elbow_flex is 30 degrees away'); print('TABLE CLEAR'); "
+                                "print('Rollout finished, arm released')")
+    assert away.completed and away.cleared is True and away.arm_home is False and "elbow_flex" in away.reason
     cups = openpi_run(tmp_path, "print('TABLE NOT CLEAR'); print('Rollout finished, arm released')")
     assert not cups.completed and cups.stopped is True and "still on the table" in cups.reason
+    assert cups.cleared is False
 
 
 def test_openpi_preflight_needs_the_policy_server(tmp_path):

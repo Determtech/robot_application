@@ -16,7 +16,7 @@ Related documents: [README](../README.md) · [USAGE](USAGE.md) · [NAVIGATION_CO
 | Wheel-port handover (`RELEASE_BASE` / `ACQUIRE_BASE`) | Real, run on the robot | same task |
 | Table alignment (`align_to_table.py`) | Real, run on the robot at the coffee table | `BASE_READY`, 8 steps |
 | Back-off, 0.15 m straight back | Real, run on the robot | 0.150 m in 3.00 s, stop confirmed |
-| VLA cup picking (pi0.5, `coffee_run_29999`) | Run on the left arm alone 2026-12-14 (19 s: cups moved to the tray). openpi serves the original JAX weights (`scripts/serve_openpi.py`); `scripts/openpi_arm_client.py` drives the arm until the head camera shows no cup on the table (`scripts/cup_watch.py`, `gemma4:26b` in Ollama) | Not yet run inside the pipeline; the until-clear mode not yet run on the arm |
+| VLA cup picking (pi0.5, `coffee_run_29999`) | **Real, run on the robot** inside the pipeline 2026-12-15 (`task_20261215_015046_05af8536`): 3 of 3 cups moved to the tray in about 100 s, the camera and the operator agreed the table was clear | The return leg of that run was stopped by the operator; a run without questions (`verification: measured`) has not been done yet |
 | Cups-cleared check | Operator confirmation | No sensor can measure it |
 | Arms-stowed / travel-ready check | Operator confirmation | No sensor can measure it |
 
@@ -134,19 +134,24 @@ that is missing or unknown never counts as success.
 
 ### 3.7 Verify the table is cleared (`VERIFY_CLEARED`)
 
-- **Interface:** the operator answers yes/no in the terminal.
+- **Interface:** the operator answers yes/no in the terminal. With `verification.cups_cleared: measured`
+  (`config/physical_vla.yaml`) nobody is asked: the head camera must show no cup on the table, three times in a row
+  with the arm back at its start pose.
 - **Pass:** yes. No, or no answer (no terminal), fails the task here and the robot stays at the table.
 
 ### 3.8 Prepare for travel (`PREPARE_FOR_TRAVEL`)
 
 - **Interface:** the operator confirms the arms are stowed and that it is safe to *reverse 0.15 m straight back, and
-  then to drive*.
+  then to drive*. With `verification.travel_ready: measured` (`config/physical_vla.yaml`) nobody is asked: the arm
+  must be measured within 10° of the pose it had on the way to the table. **Nothing checks the space behind the
+  robot**; keep it clear.
 - **Pass:** yes. Otherwise the task fails and the robot stays.
 
 ### 3.9 Back off from the table (`BACK_OFF`)
 
 - **Why:** the tray overhangs the table; turning in place first would drag it across the table.
-- **Interface:** `scripts/back_off.py --port <wheel port> --distance 0.15 --speed 0.05`, one open-loop pulse of
+- **Interface:** `scripts/back_off.py --port <wheel port> --distance 0.15 --speed 0.05` (0.25 m, 5 s in
+  `config/physical_vla.yaml`), one open-loop pulse of
   3 s at −x, using the same `BaseController` as the alignment, then a verified stop.
 - Refuses more than 0.30 m or more than 0.08 m/s before touching hardware; refuses if the wheel port is busy.
 - **Exit codes:** 0 `BACKED_OFF …` stop confirmed → continue; 1 refused/interrupted, stopped → fail; 2 stop not
@@ -245,7 +250,7 @@ Before the run:
 2. Tracking axes consistent with the robot (a mismatched up axis makes the robot rotate endlessly).
 3. Tag cube on the table, centre 0.3 m in from the front edge, a face toward the approach side.
 4. Clear floor around the table (alignment may search by rotating up to 360°) and about 0.15 m behind the
-   aligned pose.
+   aligned pose (0.25 m with `config/physical_vla.yaml`, which reverses without asking anyone).
 5. Someone at the robot with the dashboard STOP and the power cutoff within reach.
 
 ```bash
@@ -287,7 +292,7 @@ Problems found and fixed on the way:
 
 | Gap | Needed | Where |
 | --- | --- | --- |
-| Cup-picking policy | Supervised run of the left arm alone until the table is clear, then the pipeline with `config/physical_vla.yaml` | supervised run |
+| Complete run with real cup picking | Supervised run with `config/physical_vla.yaml` through `RETURN_TO_START` | supervised run |
 | Gated tokenizer | Hugging Face access to `google/paligemma-3b-pt-224` and `hf auth login` in the XLeRobot environment | XLeRobot `.venv` |
 | Arm calibration | `lerobot-calibrate --robot.type=xlerobot_nohead …` (interactive, arms only) | robot |
 | Cameras for the policy | `robot_args` camera definitions with names matching the checkpoint | config |

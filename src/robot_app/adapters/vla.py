@@ -38,6 +38,9 @@ class RolloutResult:
     reason: str = ""
     simulated: bool = False
     details: dict[str, Any] = field(default_factory=dict)
+    # Measured by the rollout itself, when it can. None = it cannot tell.
+    cleared: Optional[bool] = None  # the camera shows no object left on the table
+    arm_home: Optional[bool] = None  # the arm is back in the pose it had when the robot drove here, and released
 
 
 @dataclass
@@ -327,11 +330,15 @@ class OpenpiClientAdapter(LerobotRolloutAdapter):
         if outcome.stopped is not True or result.exit_code != 0 or result.cancelled or result.timed_out:
             return outcome
         lines = result.output.splitlines()
+        home = "ARM HOME" in lines
         if "TABLE CLEAR" in lines:
-            return RolloutResult(True, True, "the head camera shows no cup on the table", details=outcome.details)
+            away = next((f" ({line})" for line in lines if line.startswith("ARM NOT HOME")), "")
+            return RolloutResult(True, True, f"the head camera shows no cup on the table{away}",
+                                 details=outcome.details, cleared=True, arm_home=home)
         if "TABLE NOT CLEAR" in lines:
             return RolloutResult(
-                False, True, f"cups are still on the table after {self.config.duration_s:g} s", details=outcome.details
+                False, True, f"cups are still on the table after {self.config.duration_s:g} s", details=outcome.details,
+                cleared=False, arm_home=home,
             )
         return outcome
 

@@ -336,6 +336,7 @@ class Orchestrator:
 
     def _pick_up_all(self, command: PickUpAllCommand, report: TaskReport, log: TaskLog) -> None:
         task_id = report.task_id
+        self._rollout = None  # what the last rollout measured; never carried over from another task
         table = self.config.tables[command.table_id]
         thing = self.config.objects[command.object]
 
@@ -401,7 +402,8 @@ class Orchestrator:
         self._stage = Stage.VLA_PICK
         log.event("vla_started", {"instruction": instruction, "adapter": self.vla.describe()})
         rollout = self.vla.run(task_id, instruction)
-        log.event("vla_finished", {"completed": rollout.completed, "stopped": rollout.stopped, "reason": rollout.reason,
+        self._rollout = rollout
+        log.event("vla_finished", {"cleared": rollout.cleared, "arm_home": rollout.arm_home, "completed": rollout.completed, "stopped": rollout.stopped, "reason": rollout.reason,
                                    "simulated": rollout.simulated, "details": rollout.details})
         if rollout.stopped is not True:
             self._block(task_id, log, f"VLA: rollout stop not confirmed ({rollout.reason})")
@@ -413,17 +415,18 @@ class Orchestrator:
 
         # 8. Clearing is a separate question from the rollout finishing.
         self._stage = Stage.VERIFY_CLEARED
-        cleared = self.cleared_operator.confirm(
+        measured = self.config.verification.cups_cleared == "measured"
+        cleared = rollout.cleared if measured else self.cleared_operator.confirm(
             f"The policy rollout has finished. Are ALL {command.object}s cleared from {command.table_id}?"
         )
-        log.event("cleared_check", {"answer": cleared, "source": "simulated" if self.cleared_operator.simulated else "operator"})
+        simulated = not measured and self.cleared_operator.simulated
+        log.event("cleared_check", {"answer": cleared, "source": "measured" if measured else "simulated" if simulated else "operator"})
         if cleared is not True:
             why = (f"{command.object}s remain on {command.table_id}" if cleared is False
                    else f"whether all {command.object}s are cleared is unknown")
-            raise _StageFailed(Stage.VERIFY_CLEARED, why, self.cleared_operator.simulated)
-        self._record(report, log, Stage.VERIFY_CLEARED, "ok",
-                     f"all {command.object}s cleared ({'simulated answer' if self.cleared_operator.simulated else 'confirmed by the operator'})",
-                     self.cleared_operator.simulated)
+            raise _StageFailed(Stage.VERIFY_CLEARED, why, simulated)
+        how = "seen by the head camera" if measured else "simulated answer" if simulated else "confirmed by the operator"
+        self._record(report, log, Stage.VERIFY_CLEARED, "ok", f"all {command.object}s cleared ({how})", simulated)
 
         # 9. Travel readiness.
         self._confirm_travel_ready(report, log)
@@ -439,14 +442,20 @@ class Orchestrator:
                         f"{self.config.back_off.distance_m:.2f} m straight back, and then to drive?")
         else:
             question = f"{preparation.note} Are the arms stowed and is the robot clear of the table and safe to drive?"
-        ready = self.travel_operator.confirm(question)
-        log.event("travel_ready_check", {"answer": ready, "source": "simulated" if self.travel_operator.simulated else "operator"})
+        measured = self.config.verification.travel_ready == "measured"
+        if measured:
+            ready = self._rollout.arm_home if self._rollout is not None else None
+        else:
+            ready = self.travel_operator.confirm(question)
+        simulated = not measured and self.travel_operator.simulated
+        log.event("travel_ready_check", {"answer": ready, "source": "measured" if measured else "simulated" if simulated else "operator"})
         if ready is not True:
-            why = "the robot is not ready for travel" if ready is False else "travel readiness is unknown"
-            raise _StageFailed(Stage.PREPARE_FOR_TRAVEL, why, self.travel_operator.simulated)
-        self._record(report, log, Stage.PREPARE_FOR_TRAVEL, "ok",
-                     f"ready for travel ({'simulated answer' if self.travel_operator.simulated else 'confirmed by the operator'})",
-                     self.travel_operator.simulated)
+            why = "travel readiness is unknown" if ready is None else (
+                "the arm is not back in its start pose" if measured else "the robot is not ready for travel")
+            raise _StageFailed(Stage.PREPARE_FOR_TRAVEL, why, simulated)
+        how = ("arm measured back in its start pose and released" if measured
+               else "simulated answer" if simulated else "confirmed by the operator")
+        self._record(report, log, Stage.PREPARE_FOR_TRAVEL, "ok", f"ready for travel ({how})", simulated)
 
     def _back_off(self, report: TaskReport, log: TaskLog) -> None:
         """Reverse straight back so the tray clears the table before navigation turns the robot."""

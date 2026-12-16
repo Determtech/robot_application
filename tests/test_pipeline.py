@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
 from conftest import GO, PICK, Rig, make_config
 
 from robot_app.navigation import FinalResult, TargetType, TerminalStatus
@@ -390,3 +392,26 @@ def test_a_vla_that_cannot_run_stops_the_task_before_the_base_moves():
     rig.vla.is_mock = False
     report = rig.run()
     assert "CHECK_VLA" in rig.stage_names(report) and "vla_run" in rig.calls
+
+
+def test_measured_verification_asks_nobody_and_needs_both_measurements():
+    from dataclasses import replace
+
+    def run(cleared, arm_home):
+        rig = Rig()
+        rig.config.verification.cups_cleared = rig.config.verification.travel_ready = "measured"
+        real_run = rig.vla.run
+        rig.vla.run = lambda *a: replace(real_run(*a), cleared=cleared, arm_home=arm_home)
+        return rig, rig.run()
+
+    rig, report = run(True, True)
+    assert report.success and not any(call.startswith("ask_") for call in rig.calls)
+    for cleared, arm_home, stage in ((None, True, "VERIFY_CLEARED"), (False, True, "VERIFY_CLEARED"),
+                                     (True, False, "PREPARE_FOR_TRAVEL"), (True, None, "PREPARE_FOR_TRAVEL")):
+        rig, report = run(cleared, arm_home)
+        assert report.failed_stage == stage and not any("SAVED_START" in call for call in rig.calls)
+
+
+def test_measured_verification_is_refused_without_the_client_that_measures():
+    with pytest.raises(ValueError, match="measures it"):
+        make_config(verification={"cups_cleared": "measured"})

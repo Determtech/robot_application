@@ -301,6 +301,7 @@ The lists, with the questions for the navigation developer, are in
 
 | Document | Content |
 | --- | --- |
+| [docs/OPERATING_THE_PIPELINE.md](docs/OPERATING_THE_PIPELINE.md) | Running the whole pipeline on the robot: services, checks, the run, stopping, recovering from each failure, shutdown, settings, logs |
 | [docs/SETUP_AND_RUN.md](docs/SETUP_AND_RUN.md) | Installing every part, starting the services, the run ladder from mock to the robot, stopping, troubleshooting |
 | [docs/CUP_CLEARING_PIPELINE.md](docs/CUP_CLEARING_PIPELINE.md) | The cup-clearing pipeline end to end: each stage's interface, pass criteria, wheel-port ownership, run record, what is left |
 | [docs/project_overview.html](docs/project_overview.html) | One-page visual overview of the project |

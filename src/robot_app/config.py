@@ -107,9 +107,22 @@ class AlignToTableConfig(_Section):
     args: list[str] = Field(default_factory=lambda: ["--axes", "heading,lateral,distance"])
     # Measure and print the first planned pulse only. Needs the camera, never moves the base.
     dry_run: bool = True
+    # Serial number of the camera to align with. When set, robot-app finds its colour stream just before the
+    # alignment starts and passes it as --camera, whatever /dev/video number or USB port it has (robot_app.cameras).
+    camera_serial: str = ""
+    # Part of the name the --camera device must report (/sys/class/video4linux/videoN/name), e.g. "Femto Bolt".
+    # Checked before the robot leaves for the table, and again just before the alignment. Empty: not checked.
+    camera_name: str = ""
     # Must exceed the script's own --timeout-s (120 s by default) times (1 + --retries).
     timeout_s: float = 180.0
     stop_grace_s: float = 15.0
+
+    @model_validator(mode="after")
+    def _one_camera(self) -> "AlignToTableConfig":
+        if self.camera_serial and any(arg == "--camera" or arg.startswith("--camera=") for arg in self.args):
+            raise ValueError("adjustment.align_to_table: give the camera as camera_serial or as --camera in args, "
+                             "not both")
+        return self
 
 
 class AdjustmentConfig(_Section):

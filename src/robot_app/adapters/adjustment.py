@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from ..cameras import video_device
 from ..config import AlignToTableConfig, MockAdjustmentConfig
 from .process import ManagedProcess, ProcessResult
 
@@ -41,6 +42,10 @@ class AdjustmentAdapter(abc.ABC):
 
     def preflight(self) -> list[str]:
         """Problems that would stop this adapter from running. Empty when fine."""
+        return []
+
+    def check_before_travel(self) -> list[str]:
+        """What can be checked before the robot drives to the table. Reads only; moves nothing."""
         return []
 
     @abc.abstractmethod
@@ -106,6 +111,15 @@ def port_holders(port: str) -> list[str]:
     return holders
 
 
+def camera_name(device: str) -> Optional[str]:
+    """The name a V4L2 device reports, e.g. "Orbbec Femto Bolt 3D Camera: Or". None if it is not one."""
+    node = Path(os.path.realpath(device)).name
+    try:
+        return (Path("/sys/class/video4linux") / node / "name").read_text().strip()
+    except OSError:
+        return None
+
+
 def _option(args: list[str], name: str) -> Optional[str]:
     for i, arg in enumerate(args):
         if arg == name and i + 1 < len(args):
@@ -145,7 +159,24 @@ class AlignToTableAdapter(AdjustmentAdapter):
             problems.append(f"adjustment Python not found: {self.config.python}")
         if not self.config.dry_run and not port_released_first and (busy := self._wheel_port_busy()):
             problems.append(busy)
-        return problems
+        return problems + self.check_before_travel()
+
+    def check_before_travel(self) -> list[str]:
+        """The camera is the one configured: device numbers change between boots, and the wrong camera never
+        sees the tag, so the alignment would turn a full circle for nothing."""
+        try:
+            device = self._camera()
+        except RuntimeError as e:
+            return [f"alignment camera: {e}"]
+        if not self.config.camera_name or device is None or device.startswith("realsense"):
+            return []
+        name = camera_name(device)
+        if name is None:
+            return [f"alignment camera {device} not found"]
+        if self.config.camera_name not in name:
+            return [f"alignment camera {device} is '{name}', not the {self.config.camera_name}; "
+                    "use its /dev/v4l/by-path name"]
+        return []
 
     def _wheel_port_busy(self) -> Optional[str]:
         port = _option(self.config.args, "--port")
@@ -157,8 +188,17 @@ class AlignToTableAdapter(AdjustmentAdapter):
         return (f"wheel port {port} is in use by another program ({'; '.join(holders)}). Only one program may "
                 "drive the wheels: stop the room-map base bridge (stop_bridge.sh) before a real alignment")
 
+    def _camera(self) -> Optional[str]:
+        """The camera device: found by serial number when camera_serial is set, else the --camera argument."""
+        if self.config.camera_serial:
+            return video_device(self.config.camera_serial)
+        return _option(self.config.args, "--camera")
+
     def command(self, table_args: list[str]) -> list[str]:
-        command = [self.config.python, self.config.script, *self.config.args, *table_args, "--yes"]
+        args = list(self.config.args)
+        if self.config.camera_serial:
+            args = ["--camera", video_device(self.config.camera_serial), *args]
+        command = [self.config.python, self.config.script, *args, *table_args, "--yes"]
         if self.config.dry_run:
             command.append("--dry-run")
         return command
@@ -167,8 +207,14 @@ class AlignToTableAdapter(AdjustmentAdapter):
         if not self.config.dry_run and (busy := self._wheel_port_busy()):
             # Refused before the script starts: nothing has moved.
             return AdjustmentResult(False, True, busy, details={"dry_run": False})
+        if wrong := self.check_before_travel():
+            return AdjustmentResult(False, True, "; ".join(wrong), details={"dry_run": self.config.dry_run})
+        try:
+            command = self.command(table_args)
+        except RuntimeError as e:  # the camera went away since the check
+            return AdjustmentResult(False, True, f"alignment camera: {e}", details={"dry_run": self.config.dry_run})
         self._process = ManagedProcess(
-            self.command(table_args), self.config.workdir, self.config.timeout_s, self.config.stop_grace_s,
+            command, self.config.workdir, self.config.timeout_s, self.config.stop_grace_s,
             output_path=self.log_dir / f"{task_id}_adjustment.log",
         )
         result = self._process.run()

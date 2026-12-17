@@ -35,9 +35,13 @@ adjustment:
   align_to_table:
     workdir: /home/hche984/determ/XLeRobot/software/examples/table_alignment
     python: /home/hche984/determ/XLeRobot/.venv/bin/python
-    args: ["--camera", "/dev/video0", "--size", "1280x720", "--fourcc", "MJPG",
+    args: ["--size", "1280x720", "--fourcc", "MJPG",
            "--port", "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14114980-if00",
            "--no-head", "--axes", "distance,heading,lateral", "--search-direction", "cw", "--retries", "3"]
+    # The head Femto Bolt, found by serial number just before the alignment, whatever /dev/video number or USB port
+    # it has; robot-app passes it as --camera. Checked before the robot leaves for the table.
+    camera_serial: CL876410046
+    camera_name: Femto Bolt
     dry_run: false
     timeout_s: 240         # four attempts of up to about a minute each
 

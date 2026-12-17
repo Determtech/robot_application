@@ -111,7 +111,13 @@ The configs use stable paths:
 
 - **Wheels:** `/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14114980-if00`. It shows up as `/dev/ttyACMn`, and the
   number can change between boots.
-- **Camera:** `/dev/video0`, 1280x720 MJPG.
+- **Head camera (alignment and arm client):** found by its serial number, `CL876410046`, and its colour interface
+  (`src/robot_app/cameras.py`), just before it is used. It keeps working after a restart and when the camera is
+  plugged into another USB port. Fixed paths did not: `/dev/videoN` numbers change between boots (on 2026-12-17
+  `/dev/video0` was the left-wrist camera, so the alignment turned full circles without seeing the tag), by-id
+  can lead to the infrared stream, and by-path changes with the USB port. Set by
+  `adjustment.align_to_table.camera_serial`; `camera_name: Femto Bolt` refuses any other camera before the robot
+  leaves for the table. A new head camera needs its serial number there and in `robot_app/cameras.py` (`HEAD_CAMERA_SERIAL`).
 
 If the hardware changes, update `adjustment.align_to_table.args` and `back_off.wheels.port` in the config.
 

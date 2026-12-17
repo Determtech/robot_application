@@ -559,3 +559,62 @@ def test_managed_process_runs_the_child_in_its_own_session(tmp_path):
     result = ManagedProcess([sys.executable, "-c", "import os; print(os.getsid(0))"], str(tmp_path), 10, 5).run()
     assert result.exit_code == 0
     assert int(result.output.strip()) != os.getsid(0)
+
+
+def test_alignment_refuses_a_camera_that_is_not_the_configured_one(tmp_path, monkeypatch):
+    from robot_app.adapters import adjustment
+    from robot_app.adapters.adjustment import AlignToTableAdapter
+    from robot_app.config import AlignToTableConfig
+
+    names = {"/dev/video0": "USB2.0_CAM1: USB2.0_CAM1", "/dev/video2": "Orbbec Femto Bolt 3D Camera: Or"}
+    monkeypatch.setattr(adjustment, "camera_name", names.get)
+
+    def adapter(device, name="Femto Bolt"):
+        config = AlignToTableConfig(args=["--camera", device], camera_name=name, dry_run=True)
+        return AlignToTableAdapter(config, tmp_path)
+
+    assert adapter("/dev/video2").check_before_travel() == []
+    wrong = adapter("/dev/video0").check_before_travel()
+    assert len(wrong) == 1 and "USB2.0_CAM1" in wrong[0] and "by-path" in wrong[0]
+    assert "not found" in adapter("/dev/video9").check_before_travel()[0]
+    assert adapter("/dev/video0", name="").check_before_travel() == []
+    result = adapter("/dev/video0").run("t", "table", [])  # refused before the script starts
+    assert result.stopped is True and not result.ready and "USB2.0_CAM1" in result.reason
+
+
+def test_alignment_camera_found_by_serial_number_whatever_port_it_is_in(tmp_path, monkeypatch):
+    from robot_app.adapters import adjustment
+    from robot_app.adapters.adjustment import AlignToTableAdapter
+    from robot_app.cameras import video_device
+    from robot_app.config import AlignToTableConfig
+
+    sys_class = tmp_path / "video4linux"
+    for port, nodes in (("usb-a", (("video0", "02"), ("video3", "00"))), ("usb-b", (("video1", "00"),))):
+        usb = tmp_path / port
+        usb.mkdir()
+        (usb / "serial").write_text("CL1\n" if port == "usb-a" else "CAM\n")
+        for node, interface in nodes:
+            (usb / interface).mkdir(exist_ok=True)
+            (usb / interface / "bInterfaceNumber").write_text(interface + "\n")
+            (sys_class / node).mkdir(parents=True)
+            (sys_class / node / "index").write_text("0\n")
+            (sys_class / node / "device").symlink_to(usb / interface)
+    assert video_device("CL1", sys_class=sys_class) == "/dev/video3"  # colour, not the infrared interface 02
+    with pytest.raises(RuntimeError, match="CL2 not found"):
+        video_device("CL2", sys_class=sys_class)
+
+    monkeypatch.setattr(adjustment, "video_device", lambda serial: "/dev/video7")
+    monkeypatch.setattr(adjustment, "camera_name", {"/dev/video7": "Orbbec Femto Bolt 3D Camera"}.get)
+    adapter = AlignToTableAdapter(AlignToTableConfig(args=["--size", "1280x720"], camera_serial="CL1",
+                                                     camera_name="Femto Bolt"), tmp_path)
+    assert adapter.check_before_travel() == []
+    assert adapter.command([])[2:4] == ["--camera", "/dev/video7"]
+
+    def unplugged(serial):
+        raise RuntimeError(f"camera with serial number {serial} not found; is it plugged in?")
+
+    monkeypatch.setattr(adjustment, "video_device", unplugged)
+    assert "CL1 not found" in adapter.check_before_travel()[0]
+    assert "CL1 not found" in adapter.run("t", "table", []).reason
+    with pytest.raises(ValueError, match="not both"):
+        AlignToTableConfig(args=["--camera", "/dev/video0"], camera_serial="CL1")

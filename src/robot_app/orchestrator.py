@@ -340,13 +340,14 @@ class Orchestrator:
         table = self.config.tables[command.table_id]
         thing = self.config.objects[command.object]
 
-        # Before the base moves: find out now, not at the table, that the policy cannot run.
-        if not self.vla.is_mock:
+        # Before the base moves: find out now, not at the table, that the alignment or the policy cannot run.
+        if not self.vla.is_mock or not self.adjustment.is_mock:
             self._stage = Stage.CHECK_VLA
-            problems = self.vla.preflight()
+            problems = self.adjustment.check_before_travel() + (self.vla.preflight() if not self.vla.is_mock else [])
             if problems:
                 raise _StageFailed(Stage.CHECK_VLA, "; ".join(problems), False)
-            self._record(report, log, Stage.CHECK_VLA, "ok", self.vla.describe(), False)
+            self._record(report, log, Stage.CHECK_VLA, "ok",
+                         self.vla.describe() if not self.vla.is_mock else "alignment camera checked", False)
 
         # 2-4. Outbound navigation. Navigation captures the start pose before moving; acceptance means it did.
         reference_name = f"{task_id}_start"

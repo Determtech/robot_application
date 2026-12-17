@@ -17,7 +17,7 @@ ollama:
 tables:
   table_B:
     aliases: ["table b"]
-    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]
+    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.26", "--cube-faces", "front=2,left=3,right=1,back=0", "--no-orbit"]
 
 objects:
   cup:

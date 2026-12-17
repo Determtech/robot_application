@@ -28,7 +28,7 @@ tables:
   # Named as in the room-map dashboard; each id is its region id (GET /regions).
   coffee_table:
     navigation_region: coffee_table
-    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]
+    adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.26", "--cube-faces", "front=2,left=3,right=1,back=0", "--no-orbit"]
   computer_table:
     navigation_region: computer_table
     adjustment_args: ["--tag-mount", "cube", "--tag-edge-offset", "0.3", "--no-orbit"]

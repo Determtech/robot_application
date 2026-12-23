@@ -111,6 +111,26 @@ def port_holders(port: str) -> list[str]:
     return holders
 
 
+BRIDGE_SCRIPT = "base_bridge.py"
+
+
+def bridge_processes() -> list[str]:
+    """Running room-map base bridges, as "pid command" strings.
+
+    Two bridges connect to room-map side by side. room-map then asks one of them to free the wheel port while the
+    other keeps it, so the alignment finds the port busy at the table (2026-12-23).
+    """
+    found = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if any(Path(a.decode(errors="replace")).name == BRIDGE_SCRIPT for a in argv[:3]):
+            found.append(f"{pid} {b' '.join(argv).decode(errors='replace').strip()[:120]}")
+    return found
+
+
 def camera_name(device: str) -> Optional[str]:
     """The name a V4L2 device reports, e.g. "Orbbec Femto Bolt 3D Camera: Or". None if it is not one."""
     node = Path(os.path.realpath(device)).name
@@ -162,8 +182,18 @@ class AlignToTableAdapter(AdjustmentAdapter):
         return problems + self.check_before_travel()
 
     def check_before_travel(self) -> list[str]:
-        """The camera is the one configured: device numbers change between boots, and the wrong camera never
-        sees the tag, so the alignment would turn a full circle for nothing."""
+        """At most one base bridge, and the camera is the one configured.
+
+        Device numbers change between boots, and the wrong camera never sees the tag, so the alignment would turn
+        a full circle for nothing."""
+        problems = []
+        if not self.config.dry_run and len(bridges := bridge_processes()) > 1:
+            problems.append(f"{len(bridges)} room-map base bridges are running ({'; '.join(bridges)}). Only one may "
+                            "run: the second keeps the wheel port after room-map frees it, so the alignment could "
+                            "not start. Stop them all (stop_bridge.sh) and start one")
+        return problems + self._camera_problems()
+
+    def _camera_problems(self) -> list[str]:
         try:
             device = self._camera()
         except RuntimeError as e:
@@ -185,8 +215,12 @@ class AlignToTableAdapter(AdjustmentAdapter):
         holders = port_holders(port)
         if not holders:
             return None
+        hint = "stop the room-map base bridge (stop_bridge.sh) before a real alignment"
+        if len(bridge_processes()) > 1:
+            hint = ("more than one room-map base bridge is running and room-map freed the port of another one: "
+                    "stop them all (stop_bridge.sh) and start one")
         return (f"wheel port {port} is in use by another program ({'; '.join(holders)}). Only one program may "
-                "drive the wheels: stop the room-map base bridge (stop_bridge.sh) before a real alignment")
+                f"drive the wheels: {hint}")
 
     def _camera(self) -> Optional[str]:
         """The camera device: found by serial number when camera_serial is set, else the --camera argument."""
@@ -207,7 +241,7 @@ class AlignToTableAdapter(AdjustmentAdapter):
         if not self.config.dry_run and (busy := self._wheel_port_busy()):
             # Refused before the script starts: nothing has moved.
             return AdjustmentResult(False, True, busy, details={"dry_run": False})
-        if wrong := self.check_before_travel():
+        if wrong := self._camera_problems():
             return AdjustmentResult(False, True, "; ".join(wrong), details={"dry_run": self.config.dry_run})
         try:
             command = self.command(table_args)

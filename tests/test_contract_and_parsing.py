@@ -618,3 +618,29 @@ def test_alignment_camera_found_by_serial_number_whatever_port_it_is_in(tmp_path
     assert "CL1 not found" in adapter.run("t", "table", []).reason
     with pytest.raises(ValueError, match="not both"):
         AlignToTableConfig(args=["--camera", "/dev/video0"], camera_serial="CL1")
+
+
+def test_two_base_bridges_are_refused_before_the_robot_leaves(tmp_path, monkeypatch):
+    from robot_app.adapters import adjustment
+    from robot_app.adapters.adjustment import AlignToTableAdapter
+    from robot_app.config import AlignToTableConfig
+
+    monkeypatch.setattr(adjustment, "camera_name", {"/dev/video2": "Orbbec Femto Bolt 3D Camera"}.get)
+    bridges = ["1 python robot_base/base_bridge.py --port /dev/ttyACM0"]
+    monkeypatch.setattr(adjustment, "bridge_processes", lambda: bridges)
+
+    def adapter(dry_run=False):
+        config = AlignToTableConfig(args=["--camera", "/dev/video2"], camera_name="Femto Bolt", dry_run=dry_run)
+        return AlignToTableAdapter(config, tmp_path)
+
+    assert adapter().check_before_travel() == []
+    bridges.append("2 python robot_base/base_bridge.py --port /dev/ttyACM0")
+    problems = adapter().check_before_travel()
+    assert len(problems) == 1 and "2 room-map base bridges" in problems[0] and "start one" in problems[0]
+    assert adapter(dry_run=True).check_before_travel() == []  # the base does not move
+
+
+def test_bridge_processes_reads_proc():
+    from robot_app.adapters.adjustment import bridge_processes
+
+    assert isinstance(bridge_processes(), list)

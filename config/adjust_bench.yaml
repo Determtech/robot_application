@@ -33,7 +33,6 @@ navigation:
 adjustment:
   adapter: align_to_table
   align_to_table:
-    workdir: /home/hche984/determ/XLeRobot/software/examples/table_alignment
     python: /home/hche984/determ/XLeRobot/.venv/bin/python
     args: ["--size", "1280x720", "--fourcc", "MJPG",
            "--port", "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B14114980-if00",

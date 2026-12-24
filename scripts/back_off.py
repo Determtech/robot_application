@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reverse the XLeRobot base straight back (-x) a short distance, then stop and verify the stop.
 
-Run with the XLeRobot environment's Python (it needs lerobot and xlerobot_table_alignment). The robot
+Run with the XLeRobot environment's Python (it needs lerobot; xlerobot_table_alignment is in plugins/). The robot
 application runs it between the work at the table and the return leg, while room-map has freed the wheel
 port, so the tray clears the table before navigation turns the robot.
 
@@ -20,6 +20,7 @@ import argparse
 import logging
 import signal
 import sys
+from pathlib import Path
 
 MAX_DISTANCE_M = 0.30
 MAX_SPEED_MPS = 0.08
@@ -48,6 +49,8 @@ def main(argv=None) -> int:
     signal.signal(signal.SIGTERM, _raise_interrupt)
     signal.signal(signal.SIGHUP, _raise_interrupt)
 
+    # This repository's copy of the alignment package, ahead of any copy installed in the environment.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins" / "xlerobot_table_alignment"))
     from xlerobot_table_alignment.base import (
         BASE_RADIUS_M,
         WHEEL_RADIUS_M,

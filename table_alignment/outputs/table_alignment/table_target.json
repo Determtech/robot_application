@@ -1,0 +1,37 @@
+{
+  "distance_m": 0.019467206449288257,
+  "lateral_m": 0.05767128075398801,
+  "heading_deg": -3.246369456684562,
+  "reference_x_m": 0.0,
+  "reference_y_m": 0.0,
+  "tag_placement": {
+    "edge_offset_m": 0.26,
+    "lateral_m": 0.0,
+    "yaw_deg": 0.0,
+    "size_m": 0.1,
+    "mount": "cube",
+    "cube_size_m": 0.13,
+    "cube_faces": [
+      [
+        "front",
+        2,
+        0
+      ],
+      [
+        "left",
+        3,
+        0
+      ],
+      [
+        "right",
+        1,
+        0
+      ],
+      [
+        "back",
+        0,
+        0
+      ]
+    ]
+  }
+}

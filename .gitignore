@@ -8,3 +8,6 @@ models/
 # Task logs, lock file and the motion-block latch
 logs/
 runtime/
+# Table alignment: camera snapshots and backups of the taught target (logs/ is ignored above)
+table_alignment/outputs/table_alignment/*.png
+table_alignment/outputs/table_alignment/table_target_*.json

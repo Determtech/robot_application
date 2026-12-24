@@ -530,13 +530,18 @@ def test_back_off_script_reverses_along_minus_x_and_always_stops(tmp_path, stop,
     import subprocess
     from pathlib import Path
 
-    package = tmp_path / "xlerobot_table_alignment" / "base"
+    import shutil
+
+    # The script imports the package from plugins/ next to its own folder: a copy with a fake package there.
+    package = tmp_path / "plugins" / "xlerobot_table_alignment" / "xlerobot_table_alignment" / "base"
     package.mkdir(parents=True)
     (package.parent / "__init__.py").write_text("")
     (package / "__init__.py").write_text(FAKE_BASE_PACKAGE)
     log = tmp_path / "calls.jsonl"
-    script = Path(__file__).resolve().parents[1] / "scripts" / "back_off.py"
-    env = {**os.environ, "PYTHONPATH": str(tmp_path), "FAKE_BASE_LOG": str(log), "FAKE_STOP": stop}
+    script = tmp_path / "scripts" / "back_off.py"
+    script.parent.mkdir()
+    shutil.copy(Path(__file__).resolve().parents[1] / "scripts" / "back_off.py", script)
+    env = {**os.environ, "FAKE_BASE_LOG": str(log), "FAKE_STOP": stop}
     done = subprocess.run([sys.executable, str(script), "--port", "/dev/fake", "--distance", "0.15", "--speed", "0.05"],
                           env=env, capture_output=True, text=True, timeout=30)
     assert done.returncode == code, done.stdout + done.stderr

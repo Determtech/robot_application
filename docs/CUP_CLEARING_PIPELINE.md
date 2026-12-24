@@ -51,7 +51,7 @@ table, lines up, backs away and drives home. The cups are not picked up yet.
 | Application | `~/determ/robot_application` | `robot-app` CLI | the operator |
 | Navigation | `~/determ/room-map-v1.0.0`, branch `feature/robot-app-integration` | HTTP, `/api/v1` | started by hand on the DGX; the app never starts or stops it |
 | External tracking | Flowbit server and camera feed | used by room-map | room-map |
-| Alignment | `~/determ/XLeRobot/software/examples/table_alignment` | `align_to_table.py` subprocess | the app, with the XLeRobot Python |
+| Alignment | `table_alignment/` (this repository) | `align_to_table.py` subprocess | the app, with the XLeRobot Python |
 | Back-off | `scripts/back_off.py` (this repository) | subprocess | the app, with the XLeRobot Python |
 | VLA | lerobot 0.7.0 in `~/determ/XLeRobot/.venv`, model `models/pi05_base/` | `lerobot-rollout` subprocess | the app (mock for now) |
 | Parsing | local Ollama server | HTTP | the app, parsing only |

@@ -68,8 +68,9 @@ on the way, both room-map behaviour in simulation mode only:
 
 ## Adjustment: the interface found
 
-Repository: `/home/hche984/determ/XLeRobot/software/examples/table_alignment` (library in
-`software/src/table_alignment`, importable as `xlerobot_table_alignment`).
+Location: `table_alignment/` in this repository (library in `plugins/xlerobot_table_alignment`, importable as
+`xlerobot_table_alignment`). Moved from the XLeRobot repository, branch `table-alignment`, commit `1270326`, on
+2026-12-24.
 
 The interface is a command-line script, `align_to_table.py`, run from that folder with the XLeRobot Python
 environment. It reads calibration and the taught target from `outputs/table_alignment/` relative to the working

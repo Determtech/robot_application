@@ -98,9 +98,10 @@ class MockAdjustmentConfig(_Section):
 
 
 class AlignToTableConfig(_Section):
-    """Runs the adjustment repository's align_to_table.py as a subprocess."""
+    """Runs table_alignment/align_to_table.py (in this repository) as a subprocess."""
 
-    workdir: str = "/home/hche984/determ/XLeRobot/software/examples/table_alignment"
+    # The folder with align_to_table.py; calibration and the taught target are in its outputs/table_alignment/.
+    workdir: str = str(Path(__file__).resolve().parents[2] / "table_alignment")
     python: str = "/home/hche984/determ/XLeRobot/.venv/bin/python"
     script: str = "align_to_table.py"
     # Arguments for every table (ports, camera, axes, --no-head ...). Per-table arguments are appended.

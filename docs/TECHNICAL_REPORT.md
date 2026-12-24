@@ -65,7 +65,7 @@ one and is refused before anything moves.
 | robot-app | Python 3.12, pydantic configs, CLI | Orchestration and safety | `robot-app run "<command>"` |
 | Command parser | Ollama `qwen3:8b` | Free text to a typed command (action, object, quantity, table) | HTTP, JSON output |
 | Navigation | room-map VLN API v1.1.0 plus integration branch | Drive to a region and back to a saved start pose; owns the wheels while driving | HTTP `/api/v1` |
-| Table alignment | `align_to_table.py` (XLeRobot repository), AprilTag cube | Bring the base to a taught pose relative to the table | Subprocess, exit code plus JSONL summary |
+| Table alignment | `table_alignment/align_to_table.py` and `plugins/xlerobot_table_alignment` (moved from XLeRobot 2026-12-24), AprilTag cube | Bring the base to a taught pose relative to the table | Subprocess, exit code plus JSONL summary |
 | Back-off | `scripts/back_off.py` | Reverse straight back so the tray clears the table | Subprocess, exit code |
 | Policy server | openpi (JAX), `scripts/serve_openpi.py` | Serves pi0.5 `coffee_run_29999` (original weights) | Websocket on port 8001; started by hand |
 | Arm client | `scripts/openpi_arm_client.py`, lerobot SO-101 driver | Runs the policy on the left arm until the table is clear, returns home, measures | Subprocess, printed verdict lines |

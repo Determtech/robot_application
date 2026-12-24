@@ -81,15 +81,16 @@ The alignment script, `scripts/back_off.py` and `lerobot-rollout` all run with t
 cd ~/determ/XLeRobot
 PY=.venv/bin/python
 uv pip install --python $PY "lerobot[dataset,pi,feetech]==0.7.0" pyzmq
-uv pip install --python $PY -e software/plugins/xlerobot_table_alignment
 uv pip install --python $PY -e software/plugins/lerobot_robot_xlerobot
 uv pip install --python $PY --no-deps -e ~/determ/robot_application/plugins/lerobot_robot_xlerobot_nohead
 ```
 
 ### 3.5 Table alignment calibration (on the robot, once per camera mount)
 
-Run these from `~/determ/XLeRobot/software/examples/table_alignment`. Calibration and the taught target are
-saved to `outputs/table_alignment/` in that folder. The full procedure is in that folder's `README.md`.
+Run these from `~/determ/robot_application/table_alignment` with the XLeRobot Python. Calibration and the taught
+target are saved to `outputs/table_alignment/` in that folder and kept in git, so a fresh clone already has this
+robot's calibration. The full procedure is in that folder's `README.md`. The alignment library is
+`plugins/xlerobot_table_alignment`; the scripts import it from there, so it needs no install.
 On this robot the camera is fixed, so add `--no-head` wherever the README allows it.
 
 1. **Wheel directions:** `python wheels.py --pulse-test`, then `python wheels.py`. W must go forward, A left, and Q

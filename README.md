@@ -18,7 +18,7 @@ configuration moves nothing.
 | --- | --- | --- |
 | Application | this repository | Typed commands, Ollama/Qwen3 parsing, validation, orchestrator, adapters, configuration, task logs |
 | Navigation | `~/determ/room-map-v1.0.0`, branch `feature/robot-app-integration` (v1.1.0 plus the integration changes) | HTTP client for the VLN navigation API (`/api/v1`). A mock adapter is also provided |
-| Adjustment | `~/determ/XLeRobot/software/examples/table_alignment` | Runs `align_to_table.py` as a subprocess |
+| Adjustment | `table_alignment/` and `plugins/xlerobot_table_alignment/` in this repository (moved from XLeRobot 2026-12-24) | Runs `align_to_table.py` as a subprocess, with the XLeRobot Python |
 | VLA | lerobot 0.7.0 in `~/determ/XLeRobot/.venv`, model in `models/pi05_base/` | Runs `lerobot-rollout` as a subprocess, robot type `xlerobot_nohead` (`plugins/`) |
 | Ollama | external service, `qwen3:8b` | Command parsing only |
 

@@ -236,7 +236,9 @@ def run_policy(arm, server, args, stop, end, start, watcher=None, clock=time.mon
                 return "looks clear"
         chunk = server.actions({"images": images, "state": state, "prompt": args.task})
         seconds = clock() - asked
-        jump = np.abs(chunk[0] - state)
+        # The gripper is left out: pi0.5 often opens it at once from rest (41 -> 85 percent), which touches
+        # nothing, and every command, the gripper's too, is still limited to --max-step from the present position.
+        jump = np.abs(chunk[0] - state)[:5]
         record(state=state.tolist(), chunk=chunk.tolist(), infer_s=seconds)
         print(f"arm {np.round(state, 1)} -> {np.round(chunk[min(args.steps, len(chunk)) - 1], 1)}  ({seconds:.2f} s)",
               flush=True)
@@ -419,7 +421,7 @@ def parse(argv=None) -> argparse.Namespace:
     parser.add_argument("--steps", type=int, default=25, help="steps executed of each 50-step prediction")
     parser.add_argument("--max-step", type=positive, default=15.0,
                         help="largest distance of a command from the present position (degrees; percent for the gripper)")
-    parser.add_argument("--max-first-step", type=positive, default=20.0, help="refuse to start beyond this")
+    parser.add_argument("--max-first-step", type=positive, default=20.0, help="refuse to start if a joint, not the gripper, is commanded further than this")
     parser.add_argument("--server-timeout", type=positive, default=5.0, help="seconds")
     parser.add_argument("--arm-port", default=ARM_PORT)
     parser.add_argument("--calibration", type=Path, default=ROOT / "config/calibration/xlerobot_left.json")

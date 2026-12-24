@@ -116,6 +116,16 @@ def check_a_far_first_command_is_refused():
     assert np.allclose(arm.position, REST)
 
 
+def check_a_gripper_that_opens_at_once_is_not_refused_but_limited():
+    arm = FakeArm()
+    args, stop, clock = client.parse(["--move", "--duration", "3"]), client.Stop(), Clock()
+    wide = REST.copy()
+    wide[5] += 45.0
+    server = SimpleNamespace(actions=lambda o: client.check_chunk(np.tile(wide, (50, 1))))
+    assert client.run(arm, lambda: server, args, stop, clock=clock, sleep=clock.sleep) == 0
+    assert arm.commands and max(np.abs(t - p).max() for p, t in arm.commands) <= args.max_step + 1e-9
+
+
 def check_bad_predictions_are_refused():
     for bad in (None, np.zeros((50, 7)), np.full((50, 6), np.nan), np.zeros((0, 6))):
         try:

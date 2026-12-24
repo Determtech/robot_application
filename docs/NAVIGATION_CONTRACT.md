@@ -1,10 +1,12 @@
 # Navigation contract
 
-**Status: implemented** against the VLN navigation HTTP API, `api_version` `1.0`, as written in room-map
-`web/nav_api.py` (branch `feature/vln-navigation-api`) and `docs/NAVIGATION_API.md`. The adapter is tested against a
-fake service and against the real `nav_api.py` code with a stand-in simulator. Against the deployed service only
-`GET /health` and `GET /regions` have been sent. Physical mode is not verified. See
-[INTEGRATION_STATUS.md](INTEGRATION_STATUS.md).
+**Status: implemented and run on the robot** against the VLN navigation HTTP API, `api_version` `1.0`, as
+written in room-map `web/nav_api.py` and `docs/NAVIGATION_API.md` (branch `feature/vln-navigation-api`, v1.1.0;
+deployed with the additions of `feature/robot-app-integration`). The adapter is tested against a fake service and
+against the real `nav_api.py` code with a stand-in simulator. Against the deployed service it has run simulated
+pipelines (2026-11-23, 2026-11-24) and supervised physical ones in both legs (since 2026-11-24, with the VLA
+since 2026-12-15). Fault behaviour in physical mode is still unverified. See
+[INTEGRATION_STATUS.md](INTEGRATION_STATUS.md). (Updated 2026-12-24.)
 
 ## Where each part lives
 
@@ -13,7 +15,7 @@ fake service and against the real `nav_api.py` code with a stand-in simulator. A
 | `src/robot_app/navigation/contract.py` | The application's navigation types. No HTTP |
 | `src/robot_app/navigation/client.py` | `NavigationClient`: every rule in [Rules the application enforces](#rules-the-application-enforces) |
 | `src/robot_app/navigation/real.py` | `HttpNavigationAdapter`: URLs, status codes, body shapes, retries, polling |
-| `src/robot_app/navigation/mock.py` | `MockNavigationAdapter`: the same interface, simulated, still the default |
+| `src/robot_app/navigation/mock.py` | `MockNavigationAdapter`: the same interface, simulated, still the default (`config/default.yaml`) |
 | `src/robot_app/navigation/base.py` | `NavigationAdapter`, the interface both adapters implement |
 
 The orchestrator never sees HTTP. It sees `NavReadiness` and `NavOutcome`.
@@ -216,6 +218,13 @@ wheel port. With `navigation.base_handover` the application asks navigation to f
 adjustment and to take it back before the return. If a task ends while the port is released, the report says
 so (`WHEEL PORT: still released ...`).
 
+The release is only as good as the bridge that answers it. On 2026-12-23 two base bridges were connected to
+room-map at once: `/base/release` freed the port of one, the other kept it open, and the alignment found the port
+busy after the robot had driven to the table. The application therefore also checks, before the base moves
+(`CHECK_VLA` and `doctor`), that at most one room-map base bridge (`base_bridge.py`) is running, and just before
+the alignment and the back-off that no other program holds the wheel port (read from `/proc`). This adds nothing to
+the contract itself.
+
 `nav_api.py` reports `SUCCEEDED` with `goal_reached: true` whenever the simulator's goal is cleared and the base is
 stopped (`_refresh_live`). It does not compare the pose with the target. Anything else that clears the goal, such as
 the UI **STOP**, reads as an arrival too. The application cannot tell the difference. This is read from the code,
@@ -224,7 +233,7 @@ goal, and only a real arrival is `SUCCEEDED`.
 
 ## The mock
 
-`MockNavigationAdapter` implements the same interface and is still the default. Every response it produces
+`MockNavigationAdapter` implements the same interface and is still the default (`config/default.yaml`). Every response it produces
 reports `execution_mode: simulation`. Its accepted acknowledgement echoes the start reference, and its final results
 carry `control_released`. Its readiness lists the configured tables as regions. `navigation.mock.ready: false`
 makes `CHECK_NAVIGATION` fail.

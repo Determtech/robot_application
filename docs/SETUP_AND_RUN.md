@@ -23,10 +23,14 @@ Workstation scripts (such as those in `~/Desktop/RoomMap`) belong on the worksta
 | --- | --- | --- | --- |
 | robot_application | `~/determ/robot_application` | `robot-application` | `github.com/haochen1050/robot_application` |
 | room-map (navigation) | `~/determ/room-map-v1.0.0` | `feature/robot-app-integration` | `github.com/lali995/room-map` |
-| XLeRobot (alignment, lerobot env) | `~/determ/XLeRobot` | — | `github.com/haochen1050/XLeRobot` |
+| XLeRobot (the lerobot Python environment) | `~/determ/XLeRobot` | — | `github.com/haochen1050/XLeRobot` |
 
 The room-map folder keeps the name `v1.0.0` because its launchers refer to it. The code is v1.1.0 plus the
 integration branch.
+
+The table alignment used to live in the XLeRobot repository. Since 2026-12-24 it is in this one
+(`table_alignment/` and `plugins/xlerobot_table_alignment/`, from XLeRobot commit `1270326`); only XLeRobot's
+Python environment is still used.
 
 ## 3. One-time setup
 
@@ -48,9 +52,11 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 ```bash
 systemctl is-active ollama || sudo systemctl start ollama
 ollama pull qwen3:8b
+ollama pull gemma4:26b        # the cup detector, only for config/physical_vla.yaml
 ```
 
-The application calls `http://localhost:11434`. It never starts or stops Ollama.
+The application calls `http://localhost:11434`. It never starts or stops Ollama. `qwen3:8b` parses the commands;
+`gemma4:26b` finds the cups in the head camera picture (`scripts/cup_watch.py`).
 
 ### 3.3 room-map (navigation)
 
@@ -74,8 +80,10 @@ exist. The application uses these ids as its table names.
 
 ### 3.4 XLeRobot environment (alignment, back-off, VLA)
 
-The alignment script, `scripts/back_off.py` and `lerobot-rollout` all run with the XLeRobot Python,
-`~/determ/XLeRobot/.venv/bin/python`.
+The alignment scripts (`table_alignment/`), `scripts/back_off.py`, `scripts/openpi_arm_client.py` and
+`lerobot-rollout` all run with the XLeRobot Python, `~/determ/XLeRobot/.venv/bin/python`. The alignment library
+needs no install: the scripts import it from `plugins/xlerobot_table_alignment` in this repository. The policy
+server, `scripts/serve_openpi.py`, runs with this repository's `.venv-openpi` (section 5.7).
 
 ```bash
 cd ~/determ/XLeRobot
@@ -91,20 +99,37 @@ Run these from `~/determ/robot_application/table_alignment` with the XLeRobot Py
 target are saved to `outputs/table_alignment/` in that folder and kept in git, so a fresh clone already has this
 robot's calibration. The full procedure is in that folder's `README.md`. The alignment library is
 `plugins/xlerobot_table_alignment`; the scripts import it from there, so it needs no install.
-On this robot the camera is fixed, so add `--no-head` wherever the README allows it.
+On this robot the camera is fixed, so add `--no-head` wherever the README allows it. The camera options
+(`--camera`, `--size`, `--fourcc`) go before the subcommand of `table_perception.py`. The head camera is the one
+with serial number `CL876410046`; find its device with
+`.venv/bin/python -c "import sys; sys.path.insert(0, 'src'); from robot_app.cameras import video_device; print(video_device('CL876410046'))"`
+from the repository folder.
+
+```bash
+cd ~/determ/robot_application/table_alignment
+PY=~/determ/XLeRobot/.venv/bin/python
+CAM="--camera /dev/video2 --size 1280x720 --fourcc MJPG"   # the device printed above
+```
 
 1. **Wheel directions:** `python wheels.py --pulse-test`, then `python wheels.py`. W must go forward, A left, and Q
    counter-clockwise. Stop if any of them is wrong.
 2. **Camera intrinsics** for the camera in use (`realsense-intrinsics`, or `orbbec-intrinsics` with `--camera`,
    `--size` and `--fourcc`).
 3. **Extrinsics:** lay the tag flat on the floor, then run `calibrate-extrinsics --tag-x <m> --tag-y <m> --no-head`.
-4. **Tag cube on the table:** use `watch --tag-mount cube --tag-edge-offset 0.3` and move the robot by hand to check
-   the errors change the right way.
+4. **Tag cube on the table:** run
+   `$PY table_perception.py $CAM watch --tag-mount cube --tag-edge-offset 0.26 --cube-faces front=2,left=3,right=1,back=0`
+   and move the robot by hand to check the errors change the right way.
 5. **Teach:** park the robot exactly where it should stop, then run
-   `teach --tag-mount cube --tag-edge-offset 0.3 --no-head`.
+   `$PY table_perception.py $CAM teach --no-head --tag-mount cube --tag-edge-offset 0.26 --cube-faces front=2,left=3,right=1,back=0 --frames 30`.
+   It saves `outputs/table_alignment/table_target.json` and warns when the tags are too close to the image edge.
+   Copy the old file first if you want to keep it.
 
 Redo steps 3 and 5 if the camera is moved. The options used here must match the table's `adjustment_args` in
-the config (`--tag-mount cube --tag-edge-offset 0.3 --no-orbit`).
+the config. For the coffee table that is
+`--tag-mount cube --tag-edge-offset 0.26 --cube-faces front=2,left=3,right=1,back=0 --no-orbit`: the cube's centre is
+0.26 m from the front edge, and the top tag (5) is left out because it sits too close to the image edge at the
+target pose. The computer table (`--tag-edge-offset 0.3`) has not been taught yet. The current target was taught on
+2026-12-23.
 
 ### 3.6 Device paths
 
@@ -142,6 +167,10 @@ cd ~/determ/room-map-v1.0.0
 ./start_bridge.sh             # second terminal, leave open (not for the bench alignment test, 5.4)
 ```
 
+Start the bridge **once**. A second bridge connects to room-map too: room-map then frees the wheel port of one
+bridge while the other keeps it, and the alignment cannot start. `doctor` and `CHECK_VLA` refuse to start while
+more than one bridge runs. To recover, run `./stop_bridge.sh` (it stops them all) and start one.
+
 Open the dashboard at `http://192.168.150.220:8000` and leave **ARM off** until a physical run.
 
 Then check the application's view:
@@ -152,7 +181,9 @@ cd ~/determ/robot_application
 ```
 
 `doctor` checks the configuration, Ollama, navigation (`GET /health` and `GET /regions` only), the scripts, the
-Python environments and the wheel port. Every line should be `[ok]`, or `[--]` with an explanation, before a run.
+Python environments, the wheel port, the number of base bridges, the alignment camera and, for the real VLA, the
+policy server, the arm, the cameras and the vision model. Every line should be `[ok]`, or `[--]` with an
+explanation, before a run.
 
 ## 5. Running, step by step
 
@@ -220,7 +251,7 @@ You need:
 ### 5.6 Full pipeline on the robot (`config/physical_adjust.yaml`) — moves the base
 
 Everything from 5.5, plus:
-- the tag cube on the table, its centre 0.3 m in from the front edge, a face toward the approach side;
+- the tag cube on the table, its centre 0.26 m in from the front edge, a face toward the approach side;
 - clear floor in front of the table: the alignment may turn in place up to 360° to find the cube (it does not
   circle the table, `--no-orbit`);
 - room behind the robot for the 0.15 m back-off.
@@ -271,6 +302,10 @@ is released. If cups remain, the robot stays at the table.
 its start pose, the base reverses 0.25 m and drives to the start. Keep the space behind the robot clear. To be asked
 again, set both `verification` entries to `operator`.
 
+On 2026-12-17 this ran three times in a row without anyone answering anything: 3 of 3 complete runs successful, 9
+of 9 cups in the tray, 8 min 24 s on average ([test report](test_reports/2026-12-17_full_pipeline.md)). The
+operator's runbook is [OPERATING_THE_PIPELINE.md](OPERATING_THE_PIPELINE.md).
+
 ### Commands the parser accepts
 
 - Only "pick up all <object> at <table>" is accepted. "Pick up the cup" means quantity one and is refused.
@@ -298,11 +333,12 @@ again, set both `verification` entries to `operator`.
 | Setting | File | Effect |
 | --- | --- | --- |
 | `navigation.return_match_heading` | physical configs | `false`: stop at the start spot without the final turn |
-| `back_off.distance_m`, `back_off.wheels.speed_mps` | `physical_adjust.yaml` | Reverse distance (≤ 0.30 m) and speed (≤ 0.08 m/s) |
+| `back_off.distance_m`, `back_off.wheels.speed_mps` | `physical_adjust.yaml` (0.15 m), `physical_vla.yaml` (0.25 m) | Reverse distance (≤ 0.30 m) and speed (≤ 0.08 m/s) |
+| `verification.cups_cleared`, `verification.travel_ready` | all configs | `operator` asks in the terminal; `measured` (only with `openpi_client` and `until_clear`) uses the head camera and the arm's measured pose; `simulated` is for mock runs |
 | `adjustment.align_to_table.dry_run` | adjust configs | `true`: measure only, the base does not move during alignment |
 | `tables.<id>.adjustment_args` | all configs | Per-table tag and table-shape options. They must match `teach` |
 | `navigation.execution_timeout_s` | VLN configs | Deadline per navigation leg (600 s at low speed) |
-| `recovery.return_after_manipulation_failure` | all configs | Return home after a failure at the table, once the operator confirms |
+| `recovery.return_after_manipulation_failure` | all configs | Return home after a failure at the table, once travel readiness is confirmed |
 | `vla.adapter` | all configs | `mock`, except `config/physical_vla.yaml`: `openpi_client`. Start `scripts/serve_openpi.py` first (port 8001) and dry-run `scripts/openpi_arm_client.py`. `lerobot_rollout` runs the converted PyTorch checkpoint instead (`scripts/build_vla_checkpoint.py`, `scripts/vla_dry_check.py`) |
 
 ## 8. Logs and tests
@@ -315,11 +351,13 @@ again, set both `verification` entries to `operator`.
 | `runtime/task.lock` | One-task-at-a-time lock |
 
 ```bash
-.venv/bin/python -m pytest                     # 137 tests, about 45 s, no hardware
-.venv/bin/python -m pytest -m "not ollama"     # without the real Ollama call
+.venv/bin/python -m pytest -m "not ollama"     # 156 tests, about 60 s, no hardware
+.venv/bin/python -m pytest                     # also the one test that calls the real Ollama
 ```
 
-No test contacts the deployed navigation service or moves hardware.
+The suites of the alignment library and of the head-less robot plugin run inside these tests with the XLeRobot
+Python, when it is present (they need lerobot and OpenCV). No test contacts the deployed navigation service or moves
+hardware.
 
 ## 9. Troubleshooting
 
@@ -334,6 +372,9 @@ No test contacts the deployed navigation service or moves hardware.
 | Robot rotates endlessly on a physical leg | The tracker's up axis doesn't match the robot's | Fix the tracking settings, then check the dashboard heading |
 | Robot cycles near the start | Old room-map without `face_hold_radius` | Update to `feature/robot-app-integration`, or set `return_match_heading: false` |
 | Alignment refused: wheel port busy | The bridge or teleop holds the port | `base_handover: true` with physical navigation, or stop the bridge for bench runs |
+| Refused: "2 room-map base bridges are running", or the port is busy right after `RELEASE_BASE` | `start_bridge.sh` was run twice | `./stop_bridge.sh`, then `./start_bridge.sh` once |
+| Alignment keeps turning although the cube is in view | It is looking through the wrong camera | Check `camera_serial` in the config; `doctor` refuses a camera that is not the Femto Bolt |
 | Alignment fails to find the tag | Cube not visible or wrong options | Check the cube's placement, and that `adjustment_args` match `teach` |
-| `doctor` VLA problems (401 on tokenizer) | Gated `google/paligemma-3b-pt-224` | Hugging Face access and `hf auth login`. Only needed for the real VLA |
+| Refused at `CHECK_VLA` | Policy server not `READY`, vision model not in Ollama, or the arm or a camera missing | Start `scripts/serve_openpi.py` and wait for `READY`; `ollama pull gemma4:26b`; check the USB devices |
+| `doctor` VLA problems (401 on tokenizer) | Gated `google/paligemma-3b-pt-224` | Hugging Face access and `hf auth login`. Only needed for `lerobot_rollout` |
 | New tasks refused: motion block | A stop could not be confirmed | Check the robot, then `robot-app clear-motion-block` |

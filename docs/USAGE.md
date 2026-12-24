@@ -8,6 +8,11 @@ parsing is real. `config/vln_sim.yaml` connects navigation to the VLN navigation
 where the service drives its virtual robot only. What is real, what is simulated and what is proposed is listed in
 [INTEGRATION_STATUS.md](INTEGRATION_STATUS.md).
 
+The robot runs use the physical configs (`physical_nav`, `physical_adjust`, `physical_vla`), described in
+[SETUP_AND_RUN.md](SETUP_AND_RUN.md) and, for the operator, [OPERATING_THE_PIPELINE.md](OPERATING_THE_PIPELINE.md).
+`config/physical_vla.yaml` runs everything for real, cup picking included, and asks nobody anything: it cleared the
+table in 3 of 3 complete runs on 2026-12-17.
+
 ## Install
 
 ```bash
@@ -21,6 +26,7 @@ Ollama runs as an external service. The application never starts it.
 ```bash
 systemctl is-active ollama || sudo systemctl start ollama
 ollama pull qwen3:8b
+ollama pull gemma4:26b        # the cup detector, only for config/physical_vla.yaml
 ```
 
 ## Start
@@ -57,16 +63,20 @@ Anything else is refused at validation and nothing moves: an unknown table, an u
 | 1 | `PARSE_COMMAND`, `VALIDATE_COMMAND` | A typed command for a configured table and object |
 | 2 | `START_TASK` | No other task running, motion not blocked |
 | 2 | `CHECK_NAVIGATION` | Navigation ready, in the expected execution mode, and the table's region known |
+| 2 | `CHECK_VLA` | With a real alignment or VLA, before the base moves: at most one room-map base bridge, the alignment camera found and named as configured; for the real VLA also the policy server, arm, cameras and vision model |
 | 3-4 | `NAVIGATE_TO_TABLE` | Goal accepted in the expected mode with the start reference echoed, then `SUCCEEDED` + `goal_reached` + `base_stopped` + `control_released` |
+| 4 | `RELEASE_BASE` | With `base_handover`: room-map stopped the wheels and closed the port (`base_port_held: false`) |
 | 5 | `ADJUST_POSE` | Adjustment reached `BASE_READY` |
 | 6 | `CONFIRM_MANIPULATION_READY` | Adjustment controller exited with its final base stop confirmed |
-| 7 | `VLA_PICK` | Rollout ran to the end and the rollout process exited |
-| 8 | `VERIFY_CLEARED` | All cups cleared: asked separately, the rollout finishing does not count |
-| 9 | `PREPARE_FOR_TRAVEL` | Ready for travel |
+| 7 | `VLA_PICK` | The arm client or rollout ran to the end and its process exited |
+| 8 | `VERIFY_CLEARED` | All cups cleared: asked of the operator, or measured by the head camera (`TABLE CLEAR`); the VLA finishing does not count |
+| 9 | `PREPARE_FOR_TRAVEL` | Ready for travel: asked, or the arm measured back in its start pose (`ARM HOME`) |
+| 9 | `BACK_OFF` | With `back_off` configured: the base reversed straight back and its stop was confirmed |
+| 10 | `ACQUIRE_BASE` | With `base_handover`: room-map reopened the port (`base_port_held: true`) |
 | 10-11 | `RETURN_TO_START` | Same arrival conditions as stage 3-4, to the saved start reference |
+| 12 | report | Success only if every stage above was confirmed |
 
 A navigation-only command runs `START_TASK`, `CHECK_NAVIGATION` and `NAVIGATE_TO_TABLE`, and nothing else.
-| 12 | report | Success only if every stage above was confirmed |
 
 ## Failure handling
 
@@ -84,8 +94,8 @@ A navigation-only command runs `START_TASK`, `CHECK_NAVIGATION` and `NAVIGATE_TO
   `recovery.return_after_manipulation_failure: true` **and** travel readiness is confirmed. The task is still
   reported as failed.
 - One task at a time. A second task is refused, including from another process on the same machine.
-- Ctrl-C during a task sends a cancel to navigation, or SIGTERM to the adjustment or rollout process, and waits
-  for it. Child processes are never killed with SIGKILL, because that could leave motors at their last command.
+- Ctrl-C during a task sends a cancel to navigation, or SIGTERM to the adjustment, back-off or VLA process, and
+  waits for it. The arm client then moves the arm back to its start pose and releases it. Child processes are never killed with SIGKILL, because that could leave motors at their last command.
 
 ## Configuration
 
@@ -98,9 +108,10 @@ against the repository root.
 | `tables` | Known tables, the names operators use for them, per-table alignment arguments, `navigation_region` |
 | `objects` | Supported objects, their aliases, and the instruction given to the VLA policy |
 | `navigation` | `adapter: mock` or `http`, `expected_execution_mode`, timeouts, response freshness, mock scenarios, HTTP settings |
-| `adjustment` | `adapter: mock` or `align_to_table`, and how to call the script |
-| `vla` | `adapter: mock` or `lerobot_rollout`, checkpoint, robot arguments, rollout duration |
-| `verification` | `operator` or `simulated` for the cups-cleared and travel-readiness checks |
+| `adjustment` | `adapter: mock` or `align_to_table`, and how to call the script (by default `table_alignment/align_to_table.py` in this repository), the camera's serial number and name |
+| `back_off` | `adapter: off`, `mock` or `wheels`, distance (0.15 m by default, at most 0.30 m) and speed |
+| `vla` | `adapter: mock`, `openpi_client` (pi0.5 served by openpi, the left arm until the table is clear) or `lerobot_rollout` (converted checkpoint, not used on the robot), and their settings |
+| `verification` | `operator`, `measured` or `simulated` for the cups-cleared and travel-readiness checks. `measured` only with `openpi_client` and `until_clear: true`; `simulated` is refused when a stage moves the robot |
 | `recovery` | Whether to return after a failure at the table |
 | `safety` | `allow_real_motion`, and the bench override `allow_real_stages_without_navigation_motion` |
 
@@ -236,14 +247,18 @@ check, the service refuses the goal without moving (`MODE_MISMATCH`), because th
 
 ### Running on the real robot
 
-`config/robot.example.yaml` selects the real adjustment and the real VLA with mock navigation. **It has never
+The configurations that have run on the robot are `adjust_bench`, `physical_nav`, `physical_adjust` and
+`physical_vla`; see [SETUP_AND_RUN.md](SETUP_AND_RUN.md#5-running-step-by-step). This section covers the other
+real-motion example.
+
+`config/robot.example.yaml` selects the real adjustment and the `lerobot_rollout` VLA with mock navigation. **It has never
 been run on the robot**, and with mock navigation the robot does not drive to the table: place it there by hand.
 For that reason it sets the bench override `safety.allow_real_stages_without_navigation_motion: true`; without
 it the configuration is refused.
 
 Real motion needs both `safety.allow_real_motion: true` in the file and `--confirm-real-motion` on the command
-line. Without both, the application refuses to start. Real stages also require `operator` verification, and the
-real VLA requires the real adjustment.
+line. Without both, the application refuses to start. Real stages also require `operator` or `measured`
+verification, and the real VLA requires the real adjustment.
 
 ```bash
 cp config/robot.example.yaml config/robot.yaml      # then fill in every value marked CHECK
@@ -258,15 +273,17 @@ in `plugins/lerobot_robot_xlerobot_nohead` and is installed into the XLeRobot en
 uv pip install --python /home/hche984/determ/XLeRobot/.venv/bin/python --no-deps -e plugins/lerobot_robot_xlerobot_nohead
 ```
 
-Before a real run works, `doctor` must show no problems for the VLA. Today it reports a gated tokenizer that
-needs a Hugging Face login; see [INTEGRATION_STATUS.md](INTEGRATION_STATUS.md#what-is-missing-before-a-real-run).
+Before a real run with `lerobot_rollout` works, `doctor` must show no problems for the VLA. It needs the gated
+tokenizer and a Hugging Face login; see [INTEGRATION_STATUS.md](INTEGRATION_STATUS.md#what-is-missing-before-a-real-run).
+The `openpi_client` VLA of `config/physical_vla.yaml` does not.
 
 To measure the alignment without moving the base, set `adjustment.align_to_table.dry_run: true` and keep the
 VLA mock. The camera must be connected. The stage is then reported as simulated. A dry-run that cannot see the tag
 fails the stage: it measured nothing.
 
 `config/adjust_bench.yaml` tests the real alignment alone: mock navigation (place the robot in front of table B by
-hand), real `align_to_table.py` with the options confirmed on the robot on 2026-11-19, mock VLA, operator checks.
+hand), real `align_to_table.py` with the coffee table's options (tag cube 0.26 m from the front edge, side tags
+only), mock VLA, operator checks. Stop the bridge first: it holds the wheel port.
 
 ```bash
 .venv/bin/robot-app --config config/adjust_bench.yaml doctor
@@ -281,19 +298,25 @@ the script, which stops the base. With `--retries`, only the last attempt's resu
 | Path | Content |
 | --- | --- |
 | `logs/tasks/<task_id>.jsonl` | Every event of one task: requests, responses, ignored responses, stages, result |
-| `logs/subprocess/<task_id>_adjustment.log`, `..._vla.log` | Output of the alignment script and the rollout |
+| `logs/subprocess/<task_id>_adjustment.log`, `..._back_off.log`, `..._vla.log` | Output of the alignment, back-off and VLA scripts |
+| `table_alignment/outputs/table_alignment/logs/` | The alignment's own trial log per run (`align_report.py` tabulates them) |
 | `runtime/motion_block.json` | The motion block, when set |
 | `runtime/task.lock` | The one-task-at-a-time lock |
 
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest              # 137 tests, about 45 s, no hardware
-.venv/bin/python -m pytest -m "not ollama"   # skip the one test that calls the real Ollama server
+.venv/bin/python -m pytest -m "not ollama"   # 156 tests, about 60 s, no hardware
+.venv/bin/python -m pytest                   # also the one test that calls the real Ollama server
 ```
+
+The suites of the alignment library (`plugins/xlerobot_table_alignment/tests`) and of the head-less robot plugin
+run inside these tests with the XLeRobot Python, when it is present, because they need lerobot and OpenCV. Two
+synthetic perception tests of the alignment are marked as expected failures: they fail the same way in the XLeRobot
+repository the code came from.
 
 Full-pipeline tests use the mock adjustment and VLA. Navigation runs either on the mock, on a fake VLN service
 (`tests/fake_vln.py`, a local HTTP server on 127.0.0.1), or on the real room-map `web/nav_api.py` with a stand-in
 simulator (`tests/test_real_nav_api.py`, skipped if room-map or its `.venv` is missing). No test contacts the
 deployed navigation service. The subprocess adapters are tested against fake scripts that reproduce the real
-scripts' exit codes and output lines.
+scripts' exit codes and output lines. The arm client is tested against a simulated arm, camera and clock.

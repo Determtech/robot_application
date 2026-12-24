@@ -4,13 +4,13 @@ The application takes a command such as "Pick up all cups at the coffee table" a
 command with Qwen3 through Ollama, navigate to the table, align the base, run the VLA policy to clear the cups, and
 return to where the task started.
 
-It owns the command interface, the orchestration and the safety rules. Navigation, adjustment and the VLA policy
-stay in their own repositories; the application talks to each through a thin adapter.
+It owns the command interface, the orchestration, the safety rules and the table alignment. Navigation (room-map)
+and the policy server stay separate; the application talks to each through a thin adapter.
 
-**Run on the robot (supervised, 2026-11-24):** the full pipeline with physical navigation, real table alignment and
-the reverse away from the table; the VLA is still mock. See
-[docs/INTEGRATION_STATUS.md](docs/INTEGRATION_STATUS.md#physical-runs-on-the-robot-2026-11-24). The default
-configuration moves nothing.
+**Run on the robot (supervised, 2026-12-17):** the whole pipeline with every stage real, three times in a row,
+without anyone being asked anything: 9 of 9 cups cleared into the tray, 8 min 24 s per run on average. See the
+[test report](docs/test_reports/2026-12-17_full_pipeline.md) and the
+[technical report](docs/TECHNICAL_REPORT.md). The default configuration moves nothing.
 
 ## Repositories
 
@@ -19,10 +19,12 @@ configuration moves nothing.
 | Application | this repository | Typed commands, Ollama/Qwen3 parsing, validation, orchestrator, adapters, configuration, task logs |
 | Navigation | `~/determ/room-map-v1.0.0`, branch `feature/robot-app-integration` (v1.1.0 plus the integration changes) | HTTP client for the VLN navigation API (`/api/v1`). A mock adapter is also provided |
 | Adjustment | `table_alignment/` and `plugins/xlerobot_table_alignment/` in this repository (moved from XLeRobot 2026-12-24) | Runs `align_to_table.py` as a subprocess, with the XLeRobot Python |
-| VLA | lerobot 0.7.0 in `~/determ/XLeRobot/.venv`, model in `models/pi05_base/` | Runs `lerobot-rollout` as a subprocess, robot type `xlerobot_nohead` (`plugins/`) |
-| Ollama | external service, `qwen3:8b` | Command parsing only |
+| VLA | pi0.5 `coffee_run_29999` in `models/`, served by openpi (`scripts/serve_openpi.py`, `.venv-openpi`, port 8001, started by hand) | Runs `scripts/openpi_arm_client.py` on the left arm with the XLeRobot Python. A `lerobot-rollout` adapter (robot type `xlerobot_nohead`, `plugins/`) is kept but not used on the robot |
+| XLeRobot | `~/determ/XLeRobot/.venv` | Only its Python environment (lerobot 0.7.0, OpenCV) runs the alignment, back-off and arm client |
+| Ollama | external service, `qwen3:8b` and `gemma4:26b` | Command parsing (`qwen3:8b`) and finding the cups in the head camera picture (`gemma4:26b`) |
 
-The application never starts, stops or restarts Ollama or the navigation service, and never changes ARM.
+The application never starts, stops or restarts Ollama, the navigation service, the bridge or the policy server,
+and never changes ARM.
 
 ## Status
 
@@ -32,11 +34,11 @@ The application never starts, stops or restarts Ollama or the navigation service
 | Navigation, mock adapter | Working, tested. Used by the default configuration |
 | Navigation, HTTP adapter for the VLN API, simulation mode | Full simulated pipelines against the deployed service (2026-11-23, 2026-11-24) |
 | Navigation, physical mode | Run on the robot, supervised, both legs of the full pipeline (2026-11-24) |
-| Wheel-port handover and back-off | Run on the robot: room-map frees the port at the table, the base reverses 0.15 m before the return |
-| Adjustment adapter | Run on the robot through the application: `BASE_READY` at the coffee table after physical navigation (8 steps, final error 0.85 cm / 0.23 cm / 1.2 deg). Not yet tried at the computer table |
-| VLA adapter | Run on the robot inside the pipeline (2026-12-15): `coffee_run_29999`, served by openpi, moved 3 of 3 cups to the tray and stopped by itself when the head camera saw a clear table. The complete run including the way back is still to be done |
-| pi0.5 model | `lerobot/pi05_base`, the generic base model. It is not trained for this robot and will not pick up cups |
-| Cups-cleared and travel-readiness checks | Operator confirmation. No repository can measure either |
+| Wheel-port handover and back-off | Run on the robot: room-map frees the port at the table, the base reverses 0.25 m (`physical_vla.yaml`; 0.15 m elsewhere) before the return. Only one base bridge may run; a second is refused before the base moves |
+| Table alignment | In this repository since 2026-12-24 (`table_alignment/`, `plugins/xlerobot_table_alignment/`). Run on the robot at the coffee table: within 2 cm and about 1 deg of the taught pose in every run on 2026-12-17. Head camera found by serial number. Not yet taught at the computer table |
+| VLA (`openpi_client`) | Run on the robot: pi0.5 `coffee_run_29999` clears the cups into the tray with the left arm until the head camera sees a clear table, then the arm goes home. 3 of 3 complete runs on 2026-12-17 |
+| Cups-cleared and travel-readiness checks | Measured with `config/physical_vla.yaml`: the head camera sees no cup on the table three times in a row, and the arm is measured within 10 deg of its start pose. Operator confirmation in the other configurations |
+| Space behind the robot | Not sensed. Keep it clear for the back-off |
 
 Details, blockers and open questions are in [docs/INTEGRATION_STATUS.md](docs/INTEGRATION_STATUS.md).
 
@@ -50,7 +52,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/robot-app doctor                              # configuration, Ollama, adapters
 .venv/bin/robot-app run "Pick up all cups at table B"   # full pipeline, everything mock
 .venv/bin/robot-app run "Go to table A"                 # navigation only
-.venv/bin/python -m pytest                              # 137 tests, no hardware
+.venv/bin/python -m pytest -m "not ollama"             # 156 tests, about 60 s, no hardware
 ```
 
 `run` exits 0 on success and 1 on failure. `-v` prints every event, and each task is logged to
@@ -232,7 +234,8 @@ mock and the clearing and travel checks are asked of the operator.
 Before the first run, follow room-map's procedure:
 
 1. `~/determ/room-map-v1.0.0/start_bridge.sh` in a second terminal, left open; the dashboard shows the robot
-   connected.
+   connected. Start it **once** (`pgrep -af base_bridge` shows one line): with two bridges the alignment finds the
+   wheel port busy, and the application refuses to start.
 2. Camera feed and external tracker running (both on the workstation; LIVE source
    `http://192.168.150.159:9000`). TRACKING enabled (External); the robot's position and heading match the real
    robot. Low speeds in ROBOT > TUNING (about 0.04 m/s, 14°/s).
@@ -290,9 +293,12 @@ together with the bridge or an alignment.
 
 - Physical navigation has run supervised at low speed only. Fault behaviour, stopping thresholds, tracking-age
   limits, the bridge watchdog and saved-start invalidation are still open on the navigation side.
-- The VLA needs a Hugging Face login for the gated tokenizer, a motor calibration, cameras, and a checkpoint
-  fine-tuned on this robot.
-- Where the cups end up is decided by the policy checkpoint alone. The application adds no placement step.
+- The VLA needs the policy server started and READY (`scripts/serve_openpi.py`), the arm calibration, both cameras
+  and `gemma4:26b` in Ollama. `doctor` and `CHECK_VLA` check these before the base moves.
+- Where the cups end up is decided by the policy checkpoint alone (the tray, as trained). The application adds no
+  placement step.
+- With `config/physical_vla.yaml` nobody is asked before the robot reverses and drives back. Nothing checks the space
+  behind it.
 
 The lists, with the questions for the navigation developer, are in
 [docs/INTEGRATION_STATUS.md](docs/INTEGRATION_STATUS.md).
@@ -308,5 +314,8 @@ The lists, with the questions for the navigation developer, are in
 | [docs/USAGE.md](docs/USAGE.md) | Startup, configuration, failure handling, the supervised run, logs, tests |
 | [docs/NAVIGATION_CONTRACT.md](docs/NAVIGATION_CONTRACT.md) | The mapping onto the VLN API and every rule the application enforces |
 | [docs/INTEGRATION_STATUS.md](docs/INTEGRATION_STATUS.md) | What is real, simulated or unverified, blockers, questions, changes per repository, test results |
+| [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md) | Technical report: architecture, key techniques, safety design, verification, limitations, next steps |
+| [docs/test_reports/](docs/test_reports/) | Field test reports (2026-12-17: the full pipeline on the robot) |
+| [table_alignment/README.md](table_alignment/README.md) | Table alignment: calibration, teaching the target pose, the alignment run |
 
 The original task brief this README replaced is in the first commit: `git show b9b4a9e:README.md`.

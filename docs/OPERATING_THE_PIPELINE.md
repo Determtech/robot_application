@@ -19,7 +19,7 @@ inside, see [CUP_CLEARING_PIPELINE.md](CUP_CLEARING_PIPELINE.md).
 | 1 | `PARSE_COMMAND`, `VALIDATE_COMMAND` | `qwen3:8b` turns the sentence into a task. Only "pick up all cups at <table>" is accepted | Nothing moves |
 | 2 | `START_TASK` | Reserves the robot (one task at a time) | Nothing moves |
 | 3 | `CHECK_NAVIGATION` | `GET /health`: room-map is ready, in physical mode, with tracking live and the bridge holding the wheel port | Nothing moves |
-| 4 | `CHECK_VLA` | Policy server on port 8001 answers; arm, head camera and wrist camera open (read only); `gemma4:26b` is in Ollama | Nothing moves |
+| 4 | `CHECK_VLA` | Policy server on port 8001 answers; arm, head camera and wrist camera open (read only); `gemma4:26b` is in Ollama; the alignment camera is found by its serial number and is the Femto Bolt; only one room-map base bridge runs | Nothing moves |
 | 5 | `NAVIGATE_TO_TABLE` | room-map drives to the coffee table and saves the start pose | Base stopped where it is |
 | 6 | `RELEASE_BASE` | room-map frees the wheel port | Robot stays at the table |
 | 7 | `ADJUST_POSE`, `CONFIRM_MANIPULATION_READY` | `align_to_table.py` lines the base up to the tag cube, then exits | Robot stays at the table |
@@ -37,7 +37,8 @@ The task succeeds only when the robot is back at the start, stopped, with contro
 ### 2.1 The room
 
 - Robot at its start spot, cups on the coffee table within reach of the left arm, the tray empty.
-- Tag cube on the table: centre 0.3 m in from the front edge, a face toward the approach side.
+- Tag cube on the coffee table: centre 0.26 m in from the front edge, tag 2 facing the approach side (faces
+  `front=2, left=3, right=1, back=0`; the top tag 5 is not used). Put it where it was when the target was taught.
 - Clear floor in front of the table (the alignment may turn in place up to 360°).
 - About 0.25 m clear behind the robot's position at the table.
 - Nothing in the left arm's path.
@@ -48,8 +49,11 @@ The task succeeds only when the robot is back at the start, stopped, with contro
 systemctl is-active ollama || sudo systemctl start ollama
 cd ~/determ/room-map-v1.0.0
 ./start_roommap.sh            # never while a task runs
-./start_bridge.sh             # its own terminal, leave it open
+./start_bridge.sh             # its own terminal, leave it open. Once only: check with  pgrep -af base_bridge
 ```
+
+Start the bridge only once. A second bridge keeps the wheel port after room-map frees it, and the alignment then
+cannot start (see section 6). `doctor` flags two bridges, and `CHECK_VLA` refuses the run before the base moves.
 
 In the dashboard (`http://192.168.150.220:8000`): TRACKING enabled (External), the robot's position and heading
 match the real robot, then **ARM on**.
@@ -97,12 +101,12 @@ If you want to check the arm and cameras on their own:
     run "Pick up all cups at the coffee table"
 ```
 
-A complete run takes about 5 to 7 minutes: up to a minute to the table, about a minute of alignment, 1 to 5 min of cup
-picking, then the back-off and the return.
+A complete run takes about 8 minutes (7 min 46 s to 9 min 18 s on 2026-12-17): about 3 minutes to the table,
+10 to 50 s of alignment, about 2 minutes of cup picking and checks, 6 s of back-off and about 3 minutes back.
 
 What to watch for:
 
-- The arm should start moving within a few seconds of `VLA_PICK`. Each cup takes about 20 to 40 s.
+- The arm should start moving within a few seconds of `VLA_PICK`. Each cup takes about 30 to 50 s.
 - The arm log shows `cups: N on the table, M in the tray` as it works, then `TABLE CLEAR` and `ARM HOME`.
 - After `VERIFY_CLEARED` and `PREPARE_FOR_TRAVEL` the base reverses at once. Nobody is asked.
 
@@ -130,9 +134,9 @@ Read the report at the end of the run: the failed stage and the reason. Then:
 | --- | --- | --- |
 | `PARSE_COMMAND`, `VALIDATE_COMMAND` | Not moved | Use "Pick up all cups at the coffee table" |
 | `CHECK_NAVIGATION` | Not moved | Usually tracking off, ARM off, or `base_port_held: false`. For the last, start the bridge, or have it take the port back: `curl -X POST http://localhost:8000/api/v1/base/acquire` |
-| `CHECK_VLA` | Not moved | Start the policy server (2.3) and wait for `READY`; check `--check` (section 3); `ollama pull gemma4:26b` if the vision model is missing |
+| `CHECK_VLA` | Not moved | Start the policy server (2.3) and wait for `READY`; check `--check` (section 3); `ollama pull gemma4:26b` if the vision model is missing. "camera with serial number ... not found": plug in the head camera. "2 room-map base bridges are running": `./stop_bridge.sh`, then `./start_bridge.sh` once |
 | `NAVIGATE_TO_TABLE` | Stopped on the way | Check why in the dashboard, put the robot back at the start, run again |
-| `ADJUST_POSE` | At the table, wheel port released | Check the tag cube is visible and placed as in 2.1 |
+| `ADJUST_POSE` | At the table, wheel port released | Check the tag cube is visible and placed as in 2.1. "wheel port ... is in use by another program": two bridges are running; `./stop_bridge.sh`, `./start_bridge.sh` once, then have room-map take the port back (below) |
 | `VLA_PICK` | At the table, arm released | Look at `logs/subprocess/<task_id>_vla.log` |
 | `VERIFY_CLEARED` | At the table, arm released | Cups are left (`TABLE NOT CLEAR` after 5 min). Move them by hand or run again |
 | `PREPARE_FOR_TRAVEL` | At the table, arm released | The arm did not get back to its start position (`ARM NOT HOME` in the arm log). Move it back by hand |
@@ -154,7 +158,36 @@ is stopped and safe, then:
 .venv/bin/robot-app --config config/physical_vla.yaml clear-motion-block
 ```
 
-## 7. Shutting down
+### Alignment problems
+
+| Symptom | Cause | What to do |
+| --- | --- | --- |
+| Wheel port in use by another program | Two room-map bridges are running (2026-12-23) | `./stop_bridge.sh` stops them all; start one bridge |
+| The robot keeps turning to search although the cube is in view | It is looking through the wrong camera, e.g. the wrist camera after a restart | robot-app now finds the head camera by serial number. Check with `doctor`: the alignment line must be `[ok]` |
+| "perception lost: saw [5]" and a retry | The front tag left the view while driving close | Usually fixed by the automatic retry. If it repeats, check the cube is placed as when taught |
+| Final pose off by several centimetres | The cube was moved, or the target was taught with other tag settings | Put the cube back, or teach again (section 7) |
+
+## 7. Teaching the table pose again
+
+Needed after the cube, the table or the head camera has moved. The alignment code, the calibration and the taught
+target are in this repository (`table_alignment/`). Park the robot by hand at the pose it should reach, with the
+cube placed as in 2.1 and the bridge stopped or released. Teaching reads the camera only; nothing moves.
+
+```bash
+cd ~/determ/robot_application/table_alignment
+CAM=$(cd .. && .venv/bin/python -c "import sys; sys.path.insert(0, 'src'); from robot_app.cameras import video_device; print(video_device('CL876410046'))")
+cp outputs/table_alignment/table_target.json outputs/table_alignment/table_target_$(date +%F).json   # backup
+~/determ/XLeRobot/.venv/bin/python table_perception.py --camera $CAM --size 1280x720 --fourcc MJPG \
+    teach --no-head --tag-mount cube --tag-edge-offset 0.26 --cube-faces front=2,left=3,right=1,back=0 \
+    --target outputs/table_alignment/table_target.json --frames 30
+```
+
+The tag arguments must match the table's `adjustment_args` in the config. The teach should not warn about the
+margin (tag corners at least 120 px from the image edge). Last taught 2026-12-23: distance 1.9 cm, lateral
++5.8 cm, heading −3.25°, corners 170 px from the edge. Commit the new `table_target.json` to keep it; the dated
+backups are not tracked.
+
+## 8. Shutting down
 
 1. Dashboard STOP and **ARM off**.
 2. Ctrl-C in the policy server terminal.
@@ -162,7 +195,7 @@ is stopped and safe, then:
 
 Don't run `start_teleop.sh` together with the bridge or an alignment: all three open the wheel port.
 
-## 8. Settings
+## 9. Settings
 
 All in `config/physical_vla.yaml`.
 
@@ -177,7 +210,7 @@ All in `config/physical_vla.yaml`.
 | `navigation.return_match_heading` | true | `false`: stop at the start spot without the final turn |
 | `recovery.return_after_manipulation_failure` | false | `true`: drive home after a failure at the table, once travel is confirmed |
 
-## 9. Logs
+## 10. Logs
 
 | Path | Content |
 | --- | --- |

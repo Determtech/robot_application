@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | **Project** | `robot_application`: the application that runs the whole task, from a spoken-style command to the robot's return |
-| **Status date** | 2026-12-21 |
-| **Code** | branch `robot-application`, commit `f54dd74` |
+| **Status date** | 2026-12-24 |
+| **Code** | branch `robot-application`, commit `1259673` and later |
 | **Latest field test** | 2026-12-17: 3 of 3 complete runs successful, 9 of 9 cups cleared, no operator input ([test report](test_reports/2026-12-17_full_pipeline.md)) |
 
 ## Abstract
@@ -85,8 +85,9 @@ toggles ARM. These are started by hand, and the application checks them before a
 | `src/robot_app/interlock.py` | 86 | One-task lock and persistent motion block |
 | `src/robot_app/cameras.py` | 34 | Head camera lookup by USB serial number |
 | `scripts/` | about 1,100 | Arm client, cup detector, policy server launcher, back-off, checkpoint builder |
-| `plugins/` | | lerobot plugins: `xlerobot_nohead` robot type, openpi resize policy |
-| `tests/` | about 2,900 | 152 tests, no hardware: fake VLN server, fake arm, simulated clocks |
+| `table_alignment/` | about 1,800 | Alignment scripts (`align_to_table.py`, `table_perception.py` …), calibration and the taught target in `outputs/table_alignment/` |
+| `plugins/` | about 2,550 in the alignment library | `xlerobot_table_alignment` (the alignment library), lerobot plugins: `xlerobot_nohead` robot type, openpi resize policy |
+| `tests/`, `plugins/*/tests/` | about 5,600 | 156 tests here, plus the alignment's own 196, no hardware: fake VLN server, fake arm, simulated clocks |
 
 ## 3. The pipeline
 
@@ -138,8 +139,12 @@ The full contract is in [NAVIGATION_CONTRACT.md](NAVIGATION_CONTRACT.md).
 - The target is a 13 cm AprilTag cube on the round coffee table (radius 0.3 m). Its centre is 0.26 m in from the
   front edge, and it uses faces `front=2, left=3, right=1, back=0`. The top tag 5 is excluded: at the target pose it
   sits about 42 px from the image edge, too close for a reliable final measurement.
-- The taught target is stored in `table_target.json`, together with the tag placement it was taught with. A
-  mismatch between teach and run arguments is reported.
+- The taught target is stored in `table_alignment/outputs/table_alignment/table_target.json`, together with the tag
+  placement it was taught with. A mismatch between teach and run arguments is reported. Last taught 2026-12-23:
+  distance 1.9 cm, lateral +5.8 cm, heading −3.25°, tag corners 170 px from the image edge.
+- The alignment code came from the XLeRobot repository (branch `table-alignment`, commit `1270326`) and has lived in
+  this repository since 2026-12-24, so a single clone deploys the whole application. It still runs with the XLeRobot
+  Python, which provides lerobot and OpenCV.
 - `--no-orbit`: the base corrects distance, heading and lateral offset in place and never circles the table.
 - The camera is the head Orbbec Femto Bolt, found by **USB serial number** (`src/robot_app/cameras.py`). The lookup
   scans `/sys/class/video4linux` for the colour stream (interface 00, index 0) of the device with that serial.
@@ -210,7 +215,7 @@ space behind the robot.**
 
 ### 6.1 Automated tests
 
-The suite has 152 tests and runs in about 56 s (`pytest -m "not ollama"`), with no hardware. It covers:
+The suite has 156 tests and runs in about 60 s (`pytest -m "not ollama"`), with no hardware. It covers:
 
 - parsing and validation;
 - the navigation contract against a fake VLN server, including retries, mode changes, malformed replies, lost
@@ -220,7 +225,9 @@ The suite has 152 tests and runs in about 56 s (`pytest -m "not ollama"`), with 
 - the VLA preflight;
 - 19 checks of the arm client against a simulated arm and clock, covering return home, faults, the second Ctrl-C,
   false "looks clear" and arm not home;
-- the camera lookup by serial number.
+- the camera lookup by serial number and the refusal of a second base bridge;
+- the alignment library and scripts: their own 196 tests, run in the XLeRobot Python. Two synthetic perception
+  tests fail the same way in the XLeRobot repository and are marked as expected failures until they are looked at.
 
 One more test needs a live Ollama and is deselected by default.
 
@@ -231,6 +238,7 @@ One more test needs a live Ollama and is deselected by default.
 | 2026-11-24 | `physical_adjust.yaml` (VLA mock) | First full physical run: navigation both ways, handover, alignment `BASE_READY` in 8 steps (0.85 cm / 0.23 cm / 1.2°), back-off 0.15 m. 4 min 20 s |
 | 2026-12-15 | `physical_vla.yaml`, operator checks | First real picking inside the pipeline: 3 of 3 cups moved to the tray in about 100 s; the return was stopped by the operator |
 | 2026-12-17 | `physical_vla.yaml`, measured checks | **3 of 3 complete runs successful**, 9 of 9 cups, no operator input |
+| 2026-12-23 | `physical_vla.yaml`, measured checks | 3 runs refused at `ADJUST_POSE` after arriving: two base bridges were running (section 7). Nothing moved after arrival |
 
 Results of the 2026-12-17 runs (details in the [test report](test_reports/2026-12-17_full_pipeline.md)):
 
@@ -262,6 +270,8 @@ Results of the 2026-12-17 runs (details in the [test report](test_reports/2026-1
 | Alignment margin warning at teach time | Top tag too close to the image edge | Teach and run on the side faces only (`--cube-faces`) |
 | Vision model miscounted cups | Counting is unreliable in VLMs | Ask only for boxes; decide table or tray by geometry; zoomed views |
 | Leaving the policy with a cup in the gripper | Gripper position cannot tell if it holds a cup | Leave only near rest, or after 10 s clear with the gripper wide open |
+| Alignment found the wheel port busy after room-map had freed it (2026-12-23) | A second base bridge had been started; room-map freed the port of one while the other kept it | The run is refused before the base moves when more than one bridge is running |
+| Deployment needed a second repository on a specific branch | The alignment lived in the XLeRobot repository | Moved into this repository |
 
 ## 8. Limitations and open risks
 

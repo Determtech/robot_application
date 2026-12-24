@@ -89,24 +89,25 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
   <p class="lede">The robot application takes a command such as <em>"Pick up all cups at the coffee table"</em>,
   drives the XLeRobot to the table, lines the base up with it, runs the manipulation policy, backs away
   and returns to where it started. It owns the command interface, the orchestration and the safety rules.
-  Navigation, alignment and the VLA policy stay in their own repositories, and the application talks to each
-  of them through a thin adapter.</p>
+  Navigation and the policy weights stay in their own places; the table alignment lives in this repository since
+  2026-12-24. The application talks to each part through a thin adapter.</p>
   <div class="meta">
     <span><b>Branch</b> robot-application</span>
     <span><b>Language</b> Python 3.12</span>
-    <span><b>Tests</b> 137, no hardware</span>
+    <span><b>Tests</b> 156, no hardware</span>
     <span><b>First full physical run</b> 2026-11-24</span>
+    <span><b>Cups cleared, no operator input</b> 3 of 3 runs, 2026-12-17</span>
   </div>
 </header>
 
 <h2>How it fits together</h2>
 <div class="diagram">
-<svg viewBox="0 0 900 330" role="img" aria-label="Architecture: the robot application in the centre talks to Ollama, room-map navigation, the alignment script, the VLA rollout and the operator">
+<svg viewBox="0 0 900 330" role="img" aria-label="Architecture: the robot application in the centre talks to Ollama, room-map navigation, the alignment script, the back-off script, the arm client with the pi0.5 policy and the operator">
   <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
     <path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
   <rect class="box" x="20" y="20" width="170" height="60" rx="8"/>
   <text x="105" y="46" text-anchor="middle" font-weight="600">Operator</text>
-  <text x="105" y="64" text-anchor="middle" class="sub">command · yes/no checks</text>
+  <text x="105" y="64" text-anchor="middle" class="sub">command · Ctrl-C to stop</text>
 
   <rect class="box app" x="330" y="120" width="240" height="90" rx="10"/>
   <text x="450" y="152" text-anchor="middle" font-weight="700">robot-app</text>
@@ -115,7 +116,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
 
   <rect class="box" x="710" y="20" width="170" height="60" rx="8"/>
   <text x="795" y="46" text-anchor="middle" font-weight="600">Ollama</text>
-  <text x="795" y="64" text-anchor="middle" class="sub">qwen3:8b, parsing only</text>
+  <text x="795" y="64" text-anchor="middle" class="sub">parsing · cup detection</text>
 
   <rect class="box" x="20" y="240" width="200" height="70" rx="8"/>
   <text x="120" y="266" text-anchor="middle" font-weight="600">room-map VLN API</text>
@@ -128,12 +129,12 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
 
   <rect class="box" x="470" y="250" width="190" height="60" rx="8"/>
   <text x="565" y="276" text-anchor="middle" font-weight="600">back_off.py</text>
-  <text x="565" y="294" text-anchor="middle" class="sub">0.15 m straight back</text>
+  <text x="565" y="294" text-anchor="middle" class="sub">0.25 m straight back</text>
 
   <rect class="box" x="690" y="240" width="190" height="70" rx="8"/>
-  <text x="785" y="266" text-anchor="middle" font-weight="600">lerobot-rollout</text>
-  <text x="785" y="284" text-anchor="middle" class="sub">VLA policy (pi0.5)</text>
-  <text x="785" y="299" text-anchor="middle" class="sub">mock for now</text>
+  <text x="785" y="266" text-anchor="middle" font-weight="600">openpi_arm_client.py</text>
+  <text x="785" y="284" text-anchor="middle" class="sub">pi0.5 (openpi) · left arm</text>
+  <text x="785" y="299" text-anchor="middle" class="sub">until the table is clear</text>
 
   <path class="arrow" d="M190,60 C270,60 330,100 380,120"/>
   <path class="arrow" d="M570,140 C640,110 690,80 710,60"/>
@@ -157,11 +158,11 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
   <div class="card"><h3>Navigation</h3><p>room-map's VLN API: regions, goals, saved start pose, wheel-port handover. Simulation or physical, chosen by ARM in its UI.</p>
     <div class="where">~/determ/room-map-v1.0.0 · feature/robot-app-integration</div></div>
   <div class="card"><h3>Adjustment</h3><p>Lines the base up with the table from an AprilTag cube: distance, heading and lateral offset.</p>
-    <div class="where">XLeRobot/software/examples/table_alignment</div></div>
-  <div class="card"><h3>VLA</h3><p><code>lerobot-rollout</code> with pi0.5 and a head-less robot type. The model is generic and not trained to pick up cups.</p>
-    <div class="where">XLeRobot/.venv · models/pi05_base</div></div>
-  <div class="card"><h3>Parsing</h3><p>Qwen3 8B through a local Ollama server turns free text into a typed command. It is used for nothing else.</p>
-    <div class="where">ollama · qwen3:8b</div></div>
+    <div class="where">robot_application/table_alignment · plugins/xlerobot_table_alignment</div></div>
+  <div class="card"><h3>VLA</h3><p>pi0.5 fine-tuned for this task (<code>coffee_run_29999</code>), served by openpi on port 8001. The arm client drives the left SO-101 until the head camera shows no cup on the table, then brings the arm home.</p>
+    <div class="where">scripts/serve_openpi.py · scripts/openpi_arm_client.py</div></div>
+  <div class="card"><h3>Parsing and cup detection</h3><p>Qwen3 8B through a local Ollama server turns free text into a typed command. Gemma 4 26B, on the same server, boxes the cups in the head camera picture; geometry decides table or tray.</p>
+    <div class="where">ollama · qwen3:8b · gemma4:26b</div></div>
 </div>
 
 <h2>The pipeline</h2>
@@ -172,23 +173,36 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
 <ol class="stages">
   <li><div><b>PARSE &amp; VALIDATE</b><span class="d">Qwen3 parses the text. Only "pick up all &lt;object&gt;" at a known table is accepted.</span></div><span class="tag ok">software</span></li>
   <li><div><b>CHECK NAVIGATION</b><span class="d">Service ready, in the expected execution mode, knows the region (read from <code>GET /regions</code>).</span></div><span class="tag ok">software</span></li>
+  <li><div><b>CHECK_VLA</b><span class="d">Before the base moves: one base bridge only, the head camera found by serial number, and the policy server, arm, cameras and vision model ready.</span></div><span class="tag ok">software</span></li>
   <li><div><b>NAVIGATE_TO_TABLE</b><span class="d">Captures the start pose, then drives. Hands over only when succeeded, goal reached, base stopped and control released.</span></div><span class="tag real">real</span></li>
   <li><div><b>RELEASE_BASE</b><span class="d">room-map stops the wheels and closes the wheel serial port so the other scripts can use it.</span></div><span class="tag real">real</span></li>
 </ol>
 <div class="leg">At the table</div>
-<ol class="stages" style="counter-reset: s 4">
+<ol class="stages" style="counter-reset: s 5">
   <li><div><b>ADJUST_POSE</b><span class="d"><code>align_to_table.py</code> until <code>BASE_READY</code>, with the stop confirmed.</span></div><span class="tag real">real</span></li>
-  <li><div><b>VLA_PICK</b><span class="d">Runs the policy rollout. A finished rollout is not taken as success.</span></div><span class="tag mock">mock</span></li>
-  <li><div><b>VERIFY_CLEARED</b><span class="d">The operator confirms every cup is gone. No repository can measure it.</span></div><span class="tag op">operator</span></li>
-  <li><div><b>PREPARE_FOR_TRAVEL</b><span class="d">The operator confirms the arms are stowed and that it is safe to reverse and drive.</span></div><span class="tag op">operator</span></li>
+  <li><div><b>VLA_PICK</b><span class="d">pi0.5 moves the cups into the tray with the left arm until the head camera sees no cup on the table, then the arm goes home and is released.</span></div><span class="tag real">real</span></li>
+  <li><div><b>VERIFY_CLEARED</b><span class="d">Measured: three looks in a row with the arm at rest, none showing a cup on the table. The policy finishing does not count. (<code>operator</code> asks a person instead.)</span></div><span class="tag real">measured</span></li>
+  <li><div><b>PREPARE_FOR_TRAVEL</b><span class="d">Measured: the arm is within 10° of its start pose on every joint that matters. Nothing checks the space behind the robot.</span></div><span class="tag real">measured</span></li>
 </ol>
 <div class="leg">Return</div>
-<ol class="stages" style="counter-reset: s 8">
-  <li><div><b>BACK_OFF</b><span class="d">Reverses 0.15 m straight back at 0.05 m/s and verifies the stop, so the tray clears the table before the robot turns.</span></div><span class="tag real">real</span></li>
+<ol class="stages" style="counter-reset: s 9">
+  <li><div><b>BACK_OFF</b><span class="d">Reverses 0.25 m straight back at 0.05 m/s (0.15 m by default) and verifies the stop, so the tray clears the table before the robot turns.</span></div><span class="tag real">real</span></li>
   <li><div><b>ACQUIRE_BASE</b><span class="d">room-map reopens the wheel port.</span></div><span class="tag real">real</span></li>
   <li><div><b>RETURN_TO_START</b><span class="d">Drives to the start pose saved for this task, never a fixed "home" region.</span></div><span class="tag real">real</span></li>
   <li><div><b>REPORT</b><span class="d">Success only when every stage passed. Any other outcome names the stage that failed and why.</span></div><span class="tag ok">software</span></li>
 </ol>
+
+<h2>Latest field test: 2026-12-17</h2>
+<p><code>config/physical_vla.yaml</code>, supervised, nobody answering anything during the runs. Details in
+<code>docs/test_reports/2026-12-17_full_pipeline.md</code>.</p>
+<div class="stats">
+  <div class="stat"><div class="v">3 of 3</div><div class="k">complete runs successful</div></div>
+  <div class="stat"><div class="v">9 of 9</div><div class="k">cups in the tray</div></div>
+  <div class="stat"><div class="v">8 min 24 s</div><div class="k">average run</div></div>
+  <div class="stat"><div class="v">≤ 2 cm · ~1°</div><div class="k">final alignment error</div></div>
+  <div class="stat"><div class="v">1 min 57 s</div><div class="k">picking, checks included</div></div>
+  <div class="stat"><div class="v">0.25 m</div><div class="k">back-off in 5 s</div></div>
+</div>
 
 <h2>First full physical run</h2>
 <p><code>config/physical_adjust.yaml</code>, task <code>task_20261124_211144_f6c44305</code>, supervised with
@@ -218,7 +232,8 @@ in the config <em>and</em> <code>--confirm-real-motion</code> on the command lin
   <li>A timeout or a lost connection is never read as "stopped". The application requests a cancel and waits until the stop is confirmed.</li>
   <li>An unconfirmed stop sets a persistent motion block. No task starts until <code>robot-app clear-motion-block</code> is run after checking the robot.</li>
   <li>Goals carry the expected execution mode. If the mode changes during a task, the leg is cancelled and every later stage is blocked. With simulated navigation, real alignment or VLA stages are refused.</li>
-  <li>Manipulation is never retried automatically. After a failure at the table, the robot stays there unless recovery is configured and the operator confirms it is ready to travel.</li>
+  <li>Manipulation is never retried automatically. After a failure at the table, the robot stays there unless recovery is configured and travel readiness is confirmed.</li>
+  <li>A second room-map base bridge is refused before the robot leaves: it would keep the wheel port after room-map frees it.</li>
   <li>Only one task runs at a time, even across processes. The application never starts or stops Ollama or room-map, and never changes ARM.</li>
   <li>The back-off script refuses more than 0.30 m or more than 0.08 m/s, and it stops the base even on Ctrl-C or SIGTERM.</li>
 </ul>
@@ -232,7 +247,8 @@ in the config <em>and</em> <code>--confirm-real-motion</code> on the command lin
   <tr><td><code>adjust_bench.yaml</code></td><td>Mock (robot placed by hand)</td><td>Real / mock</td><td><span class="tag real">base</span></td></tr>
   <tr><td><code>physical_nav.yaml</code></td><td>VLN, physical</td><td>Mock / mock</td><td><span class="tag real">base</span></td></tr>
   <tr><td><code>physical_adjust.yaml</code></td><td>VLN, physical, port handover, real back-off</td><td>Real / mock</td><td><span class="tag real">base</span></td></tr>
-  <tr><td><code>robot.example.yaml</code></td><td>Mock</td><td>Real / real</td><td><span class="tag real">base + arms</span> never run</td></tr>
+  <tr><td><code>physical_vla.yaml</code></td><td>VLN, physical, port handover, 0.25 m back-off</td><td>Real / real (openpi), measured checks</td><td><span class="tag real">base + left arm</span></td></tr>
+  <tr><td><code>robot.example.yaml</code></td><td>Mock</td><td>Real / real (lerobot-rollout)</td><td><span class="tag real">base + arms</span> never run</td></tr>
 </table></div>
 
 <h2>Running it</h2>
@@ -242,10 +258,10 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 .venv/bin/robot-app doctor                                  # config, Ollama, adapters
 .venv/bin/robot-app run "Pick up all cups at the coffee table"   # all mock
-.venv/bin/python -m pytest                                  # 137 tests
+.venv/bin/python -m pytest -m "not ollama"                 # 156 tests
 
-# supervised, on the robot (ARM on, tracking live, tag cube on the table)
-.venv/bin/robot-app --config config/physical_adjust.yaml --confirm-real-motion -v \
+# supervised, on the robot (ARM on, tracking live, one bridge, policy server READY, tag cube on the table)
+.venv/bin/robot-app --config config/physical_vla.yaml --confirm-real-motion -v \
     run "Pick up all cups at the coffee table"</code></pre>
 <p><code>run</code> exits 0 on success and 1 on failure. Each task is logged to <code>logs/tasks/&lt;task_id&gt;.jsonl</code>.</p>
 
@@ -255,10 +271,10 @@ uv pip install --python .venv/bin/python -e ".[dev]"
   <tr><td>Parsing, validation, orchestrator, interlocks</td><td><span class="tag ok">working</span> covered by tests</td></tr>
   <tr><td>Physical navigation, both legs</td><td><span class="tag ok">run on robot</span> supervised, low speed</td></tr>
   <tr><td>Wheel-port handover and back-off</td><td><span class="tag ok">run on robot</span></td></tr>
-  <tr><td>Table alignment</td><td><span class="tag ok">run on robot</span> coffee table. Computer table not yet tried; it may need different shape options</td></tr>
-  <tr><td>VLA adapter</td><td><span class="tag mock">mock in runs</span> real command loads pi0.5 and then stops at a gated tokenizer download. Never connected to the robot</td></tr>
-  <tr><td>Cup-picking policy</td><td><span class="tag real">missing</span> needs a fine-tuned checkpoint. Where the cups end up depends on its training data</td></tr>
-  <tr><td>Cups-cleared and arms-stowed checks</td><td><span class="tag op">operator</span> no sensor-based signal exists</td></tr>
+  <tr><td>Table alignment</td><td><span class="tag ok">run on robot</span> coffee table (cube 0.26 m from the edge, side tags), within 2 cm and about 1°. Computer table not yet taught</td></tr>
+  <tr><td>VLA (openpi, left arm)</td><td><span class="tag ok">run on robot</span> 9 of 9 cups in three complete runs. Where the cups end up depends on the training data: the tray</td></tr>
+  <tr><td>Cups-cleared and arm-home checks</td><td><span class="tag ok">measured</span> head camera and arm joints; <code>operator</code> still available</td></tr>
+  <tr><td>Space behind the robot</td><td><span class="tag real">not sensed</span> the back-off is open loop; keep it clear</td></tr>
 </table></div>
 <h3>Open room-map items (simulation mode)</h3>
 <ul class="rules">
@@ -267,7 +283,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
   <li>Stop-and-go replanning during simulated legs.</li>
 </ul>
 
-<footer>Sources: <code>README.md</code>, <code>docs/INTEGRATION_STATUS.md</code>, <code>docs/NAVIGATION_CONTRACT.md</code>, <code>docs/USAGE.md</code>. Generated 2026-11-25.</footer>
+<footer>Sources: <code>README.md</code>, <code>docs/INTEGRATION_STATUS.md</code>, <code>docs/NAVIGATION_CONTRACT.md</code>, <code>docs/USAGE.md</code>. <code>docs/TECHNICAL_REPORT.md</code>. Generated 2026-11-25, updated 2026-12-24.</footer>
 </main>
 </body>
 </html>
